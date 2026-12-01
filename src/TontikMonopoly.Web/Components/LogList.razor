@@ -1,0 +1,51 @@
+@* İşlem günlüğü satırları. Sıralama çağıran tarafta belirlenir;
+   bileşen verilen sırayı korur (Günlük en yeniyi üstte, anı kartı kronolojik isteyebilir). *@
+
+<ul class="log-list">
+    @foreach (var entry in Entries)
+    {
+        <li class="log-entry @(entry.ActionType == GameActionType.Undo ? "reverted" : "")">
+            <div class="log-top">
+                <span class="log-turn">@ActionLabel(entry.ActionType) · @entry.Timestamp.ToString("dd.MM HH:mm")</span>
+                @if (entry.Amount != 0)
+                {
+                    <span class="log-amount @(entry.Amount > 0 ? "plus" : "minus")">@AmountLabel(entry.Amount)</span>
+                }
+            </div>
+            <div>@entry.Description</div>
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter] public IEnumerable<GameLogEntry> Entries { get; set; } = Enumerable.Empty<GameLogEntry>();
+
+    private static string AmountLabel(int amount) =>
+        (amount > 0 ? "+" : "") + amount.ToString("N0") + " TL";
+
+    private static string ActionLabel(GameActionType type) => type switch
+    {
+        GameActionType.SessionStart => "Oturum",
+        GameActionType.SessionEnd => "Oturum",
+        GameActionType.PlayerAdded => "Oyuncu",
+        GameActionType.PlayerRenamed => "Oyuncu",
+        GameActionType.MoneyTransfer => "Transfer",
+        GameActionType.BankTransaction => "Bakiye",
+        GameActionType.PropertyAssign => "Devir",
+        GameActionType.PropertyRelease => "Sahipsiz",
+        GameActionType.RentPayment => "Kira",
+        GameActionType.HousePurchase => "İnşa",
+        GameActionType.HouseSale => "İnşa",
+        GameActionType.Mortgage => "İpotek",
+        GameActionType.Unmortgage => "İpotek",
+        GameActionType.KamuFonuSale => "Kamu Fonu",
+        GameActionType.CardDrawn => "Kart",
+        GameActionType.CardApplied => "Kart",
+        GameActionType.KodesEntry => "Kodes",
+        GameActionType.KodesExit => "Kodes",
+        GameActionType.KodesFine => "Kodes",
+        GameActionType.Bankruptcy => "İflas",
+        GameActionType.Undo => "Geri alma",
+        _ => type.ToString()
+    };
+}

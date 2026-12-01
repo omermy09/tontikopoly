@@ -1,0 +1,271 @@
+@implements IDisposable
+@inject GameSession Session
+@inject PhotoStore Photos
+@inject HistoryStore History
+@inject ArchiveExporter Exporter
+
+<header class="game-header">
+    <div class="brand">Tontikopoly <span>Dijital Bankacı</span></div>
+    <div class="header-actions">
+        <button class="btn ghost" type="button" @onclick="ExportAsync">Dışa Aktar</button>
+        <label class="btn ghost file-btn">
+            İçe Aktar
+            <InputFile accept=".json,application/json" OnChange="ImportAsync" />
+        </label>
+        <button class="btn ghost" type="button" @onclick="RequestNewSessionAsync">Yeni Oturum</button>
+        <button class="btn primary" type="button" @onclick="OpenEndDialog">Oturumu Bitir</button>
+    </div>
+</header>
+
+@if (_message is not null)
+{
+    <p class="message @(_messageIsError ? "error" : "ok")">@_message</p>
+}
+
+<section class="players-strip">
+    @for (int i = 0; i < State.Players.Count; i++)
+    {
+        var player = State.Players[i];
+        <article class="player-card @(player.IsBankrupt ? "bankrupt" : "")">
+            <PlayerAvatar PlayerId="@player.Id" Name="@player.Name" Accent="@UiPalette.AccentAt(i)" />
+            <div class="player-meta">
+                <strong>@player.Name</strong>
+                <span class="balance">@player.Balance.ToString("N0") TL</span>
+            </div>
+            <div class="badges">
+                @if (player.IsInKodes)
+                {
+                    <span class="badge danger">Kodes</span>
+                }
+                @if (player.HasKodesExitCard)
+                {
+                    <span class="badge">Çıkış Kartı@(player.KodesExitCardCount > 1 ? $" ×{player.KodesExitCardCount}" : "")</span>
+                }
+                @if (player.IsBankrupt)
+                {
+                    <span class="badge danger">İflas</span>
+                }
+            </div>
+        </article>
+    }
+</section>
+
+<nav class="tab-nav" aria-label="Bölümler">
+    <button class="tab-btn @(IsTab("oyuncular") ? "active" : "")" type="button" @onclick='() => SelectTab("oyuncular")'>
+        Oyuncular
+    </button>
+    <button class="tab-btn @(IsTab("emlak") ? "active" : "")" type="button" @onclick='() => SelectTab("emlak")'>
+        Emlak
+        <span class="tab-count">@OwnedCount</span>
+    </button>
+    <button class="tab-btn @(IsTab("kartlar") ? "active" : "")" type="button" @onclick='() => SelectTab("kartlar")'>
+        Kartlar
+    </button>
+    <button class="tab-btn @(IsTab("gunluk") ? "active" : "")" type="button" @onclick='() => SelectTab("gunluk")'>
+        Günlük
+        <span class="tab-count">@State.GameLog.Count</span>
+    </button>
+    <button class="tab-btn @(IsTab("gecmis") ? "active" : "")" type="button" @onclick='() => SelectTab("gecmis")'>
+        Geçmiş
+        <span class="tab-count">@History.Memories.Count</span>
+    </button>
+</nav>
+
+<div class="tab-body">
+    @switch (_tab)
+    {
+        case "emlak":
+            <EmlakTab />
+            break;
+        case "kartlar":
+            <KartlarTab />
+            break;
+        case "gunluk":
+            <GunlukTab />
+            break;
+        case "gecmis":
+            <GecmisTab />
+            break;
+        default:
+            <PlayersTab />
+            break;
+    }
+</div>
+
+@if (_showEnd)
+{
+    <div class="overlay" role="dialog" aria-modal="true">
+        <div class="modal">
+            <p class="eyebrow">Oturum Sonu</p>
+            <h2>Oturumu Bitir</h2>
+            <p class="muted">Kazananı seçin. Özet ve tam günlük anılara kaydedilir; anı dosyası cihaza indirilir. Ardından yeni oturum kurulumu açılır.</p>
+
+            <label class="field">
+                <span>Kazanan</span>
+                <select class="text-input" @bind="_winnerId">
+                    <option value="0">Kazanan yok</option>
+                    @foreach (var player in State.Players)
+                    {
+                        <option value="@player.Id">@player.Name (@player.Balance.ToString("N0") TL)</option>
+                    }
+                </select>
+            </label>
+
+            <div class="modal-actions">
+                <button class="btn ghost" type="button" @onclick="CloseEndDialog">Vazgeç</button>
+                <button class="btn primary" type="button" @onclick="EndSessionAsync">Bitir ve Kaydet</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private string _tab = "oyuncular";
+    private bool _showEnd;
+    private int _winnerId;
+    private string? _message;
+    private bool _messageIsError;
+
+    private GameEngine Engine => Session.Engine;
+    private GameState State => Engine.State;
+    private int OwnedCount => State.Properties.Count(p => p.HasOwner);
+
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnSessionChanged;
+        History.Changed += OnHistoryChanged;
+    }
+
+    private void OnSessionChanged() => InvokeAsync(StateHasChanged);
+
+    private void OnHistoryChanged() => InvokeAsync(StateHasChanged);
+
+    private bool IsTab(string tab) => _tab == tab;
+
+    private void SelectTab(string tab)
+    {
+        _tab = tab;
+        _message = null;
+    }
+
+    private void OpenEndDialog()
+    {
+        _showEnd = true;
+        _winnerId = 0;
+    }
+
+    private void CloseEndDialog() => _showEnd = false;
+
+    private async Task EndSessionAsync()
+    {
+        int? winnerId = _winnerId == 0 ? null : _winnerId;
+        var memory = Engine.EndSession(winnerId);
+        memory.Photos = new Dictionary<int, string>(Photos.Snapshot());
+
+        await History.AddAsync(memory);
+        await Session.DownloadAsync(
+            $"tontikopoly-ani-{memory.EndedAt:yyyyMMdd-HHmm}.json",
+            GameSerializer.ToJson(memory));
+
+        // Anıya alınan kopyadan sonra canlı fotoğraflar "önceki oturumdan" işaretlenir;
+        // yeni kurulum ekranı koru/yenile panosunu bununla gösterir.
+        await Photos.MarkCarriedOverAsync();
+
+        // Duyuru, oturum sıfırlanmadan ÖNCE yazılmalı: PrepareNewSession ekranı
+        // kurulum ekranına çevirirken kurulum ekranı o an basılıyor.
+        Session.Announcement = $"Oturum anılara kaydedildi, anı dosyası indirildi. Geçmiş sekmesinde {History.Memories.Count} anı var.";
+
+        Engine.PrepareNewSession();
+        _showEnd = false;
+        _tab = "gecmis";
+    }
+
+    private async Task RequestNewSessionAsync()
+    {
+        bool confirmed = await Session.ConfirmAsync("Mevcut oturum anılara kaydedilmeden sıfırlansın mı? Geçmiş korunur.");
+        if (!confirmed)
+            return;
+
+        await Photos.MarkCarriedOverAsync();
+        Engine.PrepareNewSession();
+        _tab = "oyuncular";
+        _message = "Yeni oturum için oyuncuları ve fotoğrafları düzenleyin.";
+        _messageIsError = false;
+    }
+
+    private Task ExportAsync() => Exporter.ExportSessionAsync();
+
+    private async Task ImportAsync(InputFileChangeEventArgs e)
+    {
+        _message = null;
+
+        try
+        {
+            const int maxSize = 16 * 1024 * 1024;
+            var file = e.File;
+            if (file.Size > maxSize)
+            {
+                SetError("Dosya 16 MB'tan büyük.");
+                return;
+            }
+
+            await using var stream = file.OpenReadStream(maxSize);
+            using var reader = new StreamReader(stream);
+            string json = await reader.ReadToEndAsync();
+
+            var archive = GameSerializer.FromJson<TontikArchive>(json);
+            if (archive is null || archive.State.Properties.Count != GameData.BoardSize)
+            {
+                var state = GameSerializer.FromJson<GameState>(json);
+                if (state is not null && state.Properties.Count == GameData.BoardSize)
+                    archive = new TontikArchive { State = state };
+            }
+
+            if (archive is null || archive.State.Properties.Count != GameData.BoardSize)
+            {
+                var memory = GameSerializer.FromJson<SessionMemory>(json);
+                if (memory is not null && memory.State.Properties.Count == GameData.BoardSize)
+                {
+                    archive = new TontikArchive
+                    {
+                        State = memory.State,
+                        Photos = memory.Photos ?? new Dictionary<int, string>()
+                    };
+                }
+            }
+
+            if (archive is null || archive.State.Properties.Count != GameData.BoardSize)
+            {
+                SetError("Geçerli bir Tontikopoly kaydı değil.");
+                return;
+            }
+
+            bool confirmed = await Session.ConfirmAsync("İçe aktarma mevcut oturumun yerine geçecek. Devam edilsin mi?");
+            if (!confirmed)
+                return;
+
+            Engine.LoadState(archive.State);
+            Session.PendingCard = null;
+            await Photos.ReplaceAsync(archive.Photos ?? new Dictionary<int, string>());
+            _message = "Oturum içe aktarıldı.";
+            _messageIsError = false;
+            _tab = "oyuncular";
+        }
+        catch
+        {
+            SetError("Dosya okunamadı.");
+        }
+    }
+
+    private void SetError(string message)
+    {
+        _message = message;
+        _messageIsError = true;
+    }
+
+    public void Dispose()
+    {
+        Session.Changed -= OnSessionChanged;
+        History.Changed -= OnHistoryChanged;
+    }
+}

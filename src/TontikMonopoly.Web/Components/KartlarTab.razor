@@ -1,0 +1,232 @@
+@implements IDisposable
+@inject GameSession Session
+
+@if (_message is not null)
+{
+    <p class="message @(_messageIsError ? "error" : "ok")">@_message</p>
+}
+
+<section class="panel">
+    <div class="panel-head">
+        <h2>Kart Desteleri</h2>
+        <span class="muted small">Çek → göster → Uygula</span>
+    </div>
+
+    <div class="deck-row">
+        @foreach (CardType deckType in Enum.GetValues<CardType>())
+        {
+            var type = deckType;
+            <article class="deck-card @DeckClass(type)">
+                <div class="deck-head">
+                    <strong>@GameEngine.DeckName(type)</strong>
+                    <span class="deck-count">@Engine.DeckRemaining(type)/@GameEngine.DeckSize(type) kart</span>
+                </div>
+                <p class="muted small">@GameEngine.DeckSize(type) kartlık deste; deste bitince karıştırılıp yenilenir.</p>
+                <button class="btn primary block" type="button" disabled="@(!CanDraw)" @onclick="() => Draw(type)">
+                    @GameEngine.DeckName(type) Çek
+                </button>
+            </article>
+        }
+    </div>
+
+    @if (!State.IsSessionStarted)
+    {
+        <p class="hint">Kart çekmek için oturumun başlaması gerekir.</p>
+    }
+    else if (DrawnCard is not null)
+    {
+        <p class="hint">Önce açık kartı uygulayın veya kapatın; aksi hâlde çekilmiş kart kaybolur.</p>
+    }
+    else if (Players.Count == 0)
+    {
+        <p class="hint">Kart çekmek için en az bir oyuncu gerekir.</p>
+    }
+</section>
+
+@if (DrawnCard is not null)
+{
+    var card = DrawnCard;
+    var preview = Preview;
+    <section class="panel card-panel @DeckClass(card.Type)">
+        <div class="panel-head">
+            <h2>@GameEngine.DeckName(card.Type) Kartı</h2>
+            <span class="muted small">Destede @Engine.DeckRemaining(card.Type) kart kaldı</span>
+        </div>
+
+        <h3 class="card-title">@card.Title</h3>
+        <p class="card-text">@card.Description</p>
+
+        @if (preview.RequiresTableMove)
+        {
+            <p class="card-note">Piyon hareketi masada yapılır; uygulama konum takip etmez.</p>
+        }
+
+        @if (preview.RentModifierHint is RentModifier hint)
+        {
+            <p class="card-note">
+                Kira için <strong>Emlak</strong> sekmesindeki kira hesaplayıcıda
+                "<strong>@RentTypeLabels.Of(hint)</strong>" türünü seçin.
+            </p>
+        }
+
+        @if (preview.AppliesInApp)
+        {
+            <div class="modal-section">
+                <h3>Uygulanacak oyuncu</h3>
+                <label class="field">
+                    <select class="text-input" @bind="_playerId">
+                        @foreach (var player in Players)
+                        {
+                            <option value="@player.Id">@player.Name (@player.Balance.ToString("N0") TL)</option>
+                        }
+                    </select>
+                </label>
+
+                <div class="card-preview">
+                    <span class="card-amount @AmountClass(preview)">@AmountLabel(preview)</span>
+                    <span class="card-expl">@preview.Explanation</span>
+                </div>
+            </div>
+
+            <div class="inline-actions">
+                <button class="btn ghost" type="button" @onclick="DismissCard">Kapat</button>
+                <button class="btn primary" type="button" disabled="@(!CanApply)" @onclick="ApplyDrawnCard">
+                    Uygula → @TargetName
+                </button>
+            </div>
+        }
+        else
+        {
+            <p class="card-note">
+                Bu kartın tamamı masada oynanır; uygulamada işlenecek para veya Kodes sonucu yok.
+                Kartın çekildiği günlükte zaten kayıtlı.
+            </p>
+            <div class="inline-actions">
+                <button class="btn ghost" type="button" @onclick="DismissCard">Kapat</button>
+            </div>
+        }
+    </section>
+}
+else
+{
+    <section class="panel">
+        <div class="panel-head">
+            <h2>Çekilen Kart</h2>
+            <span class="muted small">Uygulanana kadar burada durur</span>
+        </div>
+        <p class="empty-state">Desteden kart çekin; kart ve uygulama sonucu burada gösterilir.</p>
+    </section>
+}
+
+@code {
+    private string? _message;
+    private bool _messageIsError;
+    private int _playerId;
+
+    private GameEngine Engine => Session.Engine;
+    private GameState State => Engine.State;
+    private List<Player> Players => State.Players;
+    private Card? DrawnCard => Session.PendingCard;
+
+    // Açık (uygulanmamış) kart varken yeni kart çekilirse önceki kart kaybolurdu;
+    // panel kapanana kadar deste kilitlidir.
+    private bool CanDraw => State.IsSessionStarted && Players.Count > 0 && DrawnCard is null;
+
+    private bool CanApply =>
+        DrawnCard is not null &&
+        Engine.GetPlayer(_playerId) is not null &&
+        Preview.AppliesInApp;
+
+    private string TargetName => Engine.GetPlayer(_playerId)?.Name ?? "—";
+
+    private CardPreview Preview =>
+        DrawnCard is null
+            ? new CardPreview(CardEffect.TableOnly, 0, "")
+            : Engine.PreviewCard(DrawnCard, _playerId);
+
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnSessionChanged;
+        EnsureDefaults();
+    }
+
+    private void OnSessionChanged() => InvokeAsync(() =>
+    {
+        EnsureDefaults();
+        StateHasChanged();
+    });
+
+    private void EnsureDefaults()
+    {
+        if (_playerId != 0 && Engine.GetPlayer(_playerId) is null)
+            _playerId = 0;
+
+        if (_playerId == 0 && Players.Count > 0)
+            _playerId = Players[0].Id;
+    }
+
+    private void Draw(CardType type)
+    {
+        if (DrawnCard is not null)
+            return;
+
+        var card = Engine.DrawCard(type);
+        if (card is null)
+        {
+            SetError("Deste okunamadı; kart çekilemedi.");
+            return;
+        }
+
+        Session.PendingCard = card;
+        _message = null;
+    }
+
+    private void ApplyDrawnCard()
+    {
+        var card = DrawnCard;
+        if (card is null || !CanApply)
+            return;
+
+        var result = Engine.ApplyCard(card, _playerId);
+        _message = result.Message;
+        _messageIsError = !result.Success;
+
+        if (result.Success)
+        {
+            // Uygulama geri alınırsa kartın panele dönmesi için eşleştirme kaydı.
+            Session.RememberAppliedCard(card);
+            Session.PendingCard = null;
+        }
+    }
+
+    private void DismissCard()
+    {
+        Session.PendingCard = null;
+        _message = null;
+    }
+
+    private static string DeckClass(CardType type) =>
+        type == CardType.Nasip ? "nasip" : "kamu";
+
+    private static string AmountLabel(CardPreview preview) => preview.Effect switch
+    {
+        CardEffect.Money => (preview.Amount > 0 ? "+" : "") + preview.Amount.ToString("N0") + " TL",
+        CardEffect.Kodes => "Kodes'e giriş",
+        CardEffect.ExitCard => "Çıkış kartı",
+        _ => "—"
+    };
+
+    private static string AmountClass(CardPreview preview) => preview.Effect switch
+    {
+        CardEffect.Money => preview.Amount >= 0 ? "plus" : "minus",
+        _ => "neutral"
+    };
+
+    private void SetError(string message)
+    {
+        _message = message;
+        _messageIsError = true;
+    }
+
+    public void Dispose() => Session.Changed -= OnSessionChanged;
+}

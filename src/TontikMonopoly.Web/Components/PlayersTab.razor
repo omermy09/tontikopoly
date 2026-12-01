@@ -1,0 +1,281 @@
+@implements IDisposable
+@inject GameSession Session
+@inject PhotoStore Photos
+
+@if (_message is not null)
+{
+    <p class="message @(_messageIsError ? "error" : "ok")">@_message</p>
+}
+
+<section class="panel">
+    <div class="panel-head">
+        <h2>Bakiye İşlemi</h2>
+        <span class="muted small">Hızlı tutarlar oyuncu kartlarında</span>
+    </div>
+
+    <div class="form-grid">
+        <label class="field">
+            <span>Oyuncu</span>
+            <select class="text-input" @bind="_txPlayerId">
+                @foreach (var player in Players)
+                {
+                    <option value="@player.Id">@player.Name</option>
+                }
+            </select>
+        </label>
+        <label class="field">
+            <span>Tutar (TL, eksi olabilir)</span>
+            <input class="text-input" type="number" @bind="_txAmount" placeholder="örn. -150" />
+        </label>
+        <label class="field wide">
+            <span>Açıklama</span>
+            <input class="text-input" maxlength="80" @bind="_txNote" placeholder="Vergi, kira, düzeltme…" />
+        </label>
+        <div class="field">
+            <span>&nbsp;</span>
+            <button class="btn primary" type="button" @onclick="ApplyTransaction" disabled="@(_txAmount == 0)">Uygula</button>
+        </div>
+    </div>
+</section>
+
+<section class="panel">
+    <div class="panel-head">
+        <h2>Oyuncular Arası Transfer</h2>
+    </div>
+
+    <div class="form-grid">
+        <label class="field">
+            <span>Gönderen</span>
+            <select class="text-input" @bind="_fromId">
+                @foreach (var player in Players)
+                {
+                    <option value="@player.Id">@player.Name</option>
+                }
+            </select>
+        </label>
+        <label class="field">
+            <span>Alan</span>
+            <select class="text-input" @bind="_toId">
+                @foreach (var player in Players)
+                {
+                    <option value="@player.Id">@player.Name</option>
+                }
+            </select>
+        </label>
+        <label class="field">
+            <span>Tutar (TL)</span>
+            <input class="text-input" type="number" min="1" @bind="_transferAmount" />
+        </label>
+        <label class="field wide">
+            <span>Açıklama</span>
+            <input class="text-input" maxlength="80" @bind="_transferNote" placeholder="İsteğe bağlı" />
+        </label>
+        <div class="field">
+            <span>&nbsp;</span>
+            <button class="btn primary" type="button" @onclick="Transfer" disabled="@(!CanTransfer)">Gönder</button>
+        </div>
+    </div>
+</section>
+
+<section class="player-grid">
+    @for (int i = 0; i < Players.Count; i++)
+    {
+        var player = Players[i];
+        int index = i;
+        string cameraKey = PhotoStore.InputKey(player.Id, "kamera");
+        string galleryKey = PhotoStore.InputKey(player.Id, "galeri");
+        <article class="panel player-panel @(player.IsBankrupt ? "bankrupt" : "")">
+            <div class="player-panel-head">
+                <PlayerAvatar PlayerId="@player.Id" Name="@player.Name" Accent="@UiPalette.AccentAt(index)" />
+                <div class="grow">
+                    <input class="text-input name-input" maxlength="24" value="@DraftName(player.Id)"
+                           @onchange="e => SetDraft(player.Id, e.Value?.ToString())" />
+                    <span class="balance big-balance">@player.Balance.ToString("N0") TL</span>
+                </div>
+            </div>
+
+            <div class="badges inline-badges">
+                @if (player.IsInKodes)
+                {
+                    <span class="badge danger">Kodes</span>
+                }
+                @if (player.HasKodesExitCard)
+                {
+                    <span class="badge">Çıkış Kartı@(player.KodesExitCardCount > 1 ? $" ×{player.KodesExitCardCount}" : "")</span>
+                }
+                @if (player.IsBankrupt)
+                {
+                    <span class="badge danger">İflas</span>
+                }
+            </div>
+
+            <div class="photo-actions">
+                <label class="btn ghost file-btn small-btn" data-tontik-photo="@cameraKey">
+                    Kamerayla çek
+                    <InputFile accept="image/*" capture="environment" OnChange="e => OnPhotoSelected(player.Id, e, cameraKey)" />
+                </label>
+                <label class="btn ghost file-btn small-btn" data-tontik-photo="@galleryKey">
+                    Galeriden seç
+                    <InputFile accept="image/*" OnChange="e => OnPhotoSelected(player.Id, e, galleryKey)" />
+                </label>
+                @if (Photos.Get(player.Id) is not null)
+                {
+                    <button class="btn ghost danger small-btn" type="button" @onclick="() => RemovePhoto(player.Id)">Fotoğrafı sil</button>
+                }
+                <button class="btn ghost small-btn" type="button" @onclick="() => SaveName(player.Id)">İsmi kaydet</button>
+            </div>
+
+            <div class="quick-row">
+                @foreach (int amount in QuickAmounts)
+                {
+                    <button class="btn ghost quick-btn" type="button" @onclick="() => AddMoney(player.Id, amount)">+@amount</button>
+                }
+            </div>
+
+            <div class="action-grid two-col">
+                @if (player.IsInKodes)
+                {
+                    <button class="btn primary" type="button" @onclick="() => PayKodes(player.Id)">50 TL Öde</button>
+                    <button class="btn ghost" type="button" @onclick="() => SetKodes(player.Id, false)">Kodes'ten Çıkar</button>
+                }
+                else
+                {
+                    <button class="btn ghost danger" type="button" @onclick="() => SetKodes(player.Id, true)">Kodes'e Gönder</button>
+                }
+
+                @if (player.IsInKodes && player.HasKodesExitCard)
+                {
+                    <button class="btn ghost" type="button" @onclick="() => UseExitCard(player.Id)">Çıkış Kartını Kullan</button>
+                }
+                @if (Engine.CanGrantKodesExitCard)
+                {
+                    <button class="btn ghost" type="button" @onclick="() => GiveExitCard(player.Id)">Çıkış Kartı Ver</button>
+                }
+
+                <button class="btn ghost @(player.IsBankrupt ? "" : "danger")" type="button" @onclick="() => ToggleBankrupt(player.Id)">
+                    @(player.IsBankrupt ? "İflas İşaretini Kaldır" : "İflas İşaretle")
+                </button>
+            </div>
+        </article>
+    }
+</section>
+
+@code {
+    private static readonly int[] QuickAmounts = { 10, 50, 100, 200, 500 };
+
+    private readonly Dictionary<int, string> _nameDrafts = new();
+    private string? _message;
+    private bool _messageIsError;
+    private int _txPlayerId;
+    private int _txAmount;
+    private string _txNote = "";
+    private int _fromId;
+    private int _toId;
+    private int _transferAmount;
+    private string _transferNote = "";
+
+    private GameEngine Engine => Session.Engine;
+    private List<Player> Players => Engine.State.Players;
+    private bool CanTransfer => _fromId != _toId && _transferAmount > 0;
+
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnSessionChanged;
+        EnsureDefaults();
+    }
+
+    private void OnSessionChanged() => InvokeAsync(() =>
+    {
+        EnsureDefaults();
+        StateHasChanged();
+    });
+
+    private void EnsureDefaults()
+    {
+        if (Players.Count > 0)
+        {
+            if (Engine.GetPlayer(_txPlayerId) is null)
+                _txPlayerId = Players[0].Id;
+            if (Engine.GetPlayer(_fromId) is null)
+                _fromId = Players[0].Id;
+            if (Engine.GetPlayer(_toId) is null)
+                _toId = Players.Count > 1 ? Players[1].Id : Players[0].Id;
+        }
+
+        foreach (var player in Players)
+        {
+            if (!_nameDrafts.ContainsKey(player.Id))
+                _nameDrafts[player.Id] = player.Name;
+        }
+    }
+
+    private string DraftName(int playerId) => _nameDrafts.TryGetValue(playerId, out var name) ? name : "";
+
+    private void SetDraft(int playerId, string? value) => _nameDrafts[playerId] = value ?? "";
+
+    private void SaveName(int playerId) => Run(() => Engine.RenamePlayer(playerId, DraftName(playerId)));
+
+    private void ApplyTransaction()
+    {
+        Run(() => Engine.BankTransaction(_txPlayerId, _txAmount, _txNote));
+        if (_messageIsError)
+            return;
+
+        _txAmount = 0;
+        _txNote = "";
+    }
+
+    private void Transfer()
+    {
+        Run(() => Engine.TransferMoney(_fromId, _toId, _transferAmount, _transferNote));
+        if (_messageIsError)
+            return;
+
+        _transferAmount = 0;
+        _transferNote = "";
+    }
+
+    private void AddMoney(int playerId, int amount) =>
+        Run(() => Engine.BankTransaction(playerId, amount, "Hızlı bakiye ekleme"));
+
+    private void SetKodes(int playerId, bool isInKodes) => Run(() => Engine.SetKodes(playerId, isInKodes));
+
+    private void PayKodes(int playerId) => Run(() => Engine.PayKodesFine(playerId));
+
+    private void GiveExitCard(int playerId) => Run(() => Engine.GrantKodesExitCard(playerId));
+
+    private void UseExitCard(int playerId) => Run(() => Engine.UseKodesExitCard(playerId));
+
+    private void ToggleBankrupt(int playerId)
+    {
+        var player = Engine.GetPlayer(playerId);
+        if (player is null)
+            return;
+
+        Run(() => Engine.SetBankrupt(playerId, !player.IsBankrupt));
+    }
+
+    private async Task OnPhotoSelected(int playerId, InputFileChangeEventArgs e, string inputKey)
+    {
+        string? error = await Photos.SetFromFileAsync(playerId, e, inputKey);
+        _message = error ?? "Fotoğraf güncellendi.";
+        _messageIsError = error is not null;
+        StateHasChanged();
+    }
+
+    private async Task RemovePhoto(int playerId)
+    {
+        await Photos.RemoveAsync(playerId);
+        _message = "Fotoğraf silindi.";
+        _messageIsError = false;
+    }
+
+    private void Run(Func<OperationResult> action)
+    {
+        var result = action();
+        _message = result.Message;
+        _messageIsError = !result.Success;
+    }
+
+    public void Dispose() => Session.Changed -= OnSessionChanged;
+}

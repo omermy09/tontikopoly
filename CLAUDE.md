@@ -1,0 +1,94 @@
+# Tontikopoly — Kalıcı Proje Yönergeleri
+
+> **ZORUNLU İLK ADIM:** Her yeni oturumun ve her görevin **ilk eylemi `PROJE_DURUMU.md` dosyasını baştan sona okumaktır.** Bu dosya okunmadan hiçbir dosya oluşturulmaz, değiştirilmez veya silinmez; hiçbir komut çalıştırılmaz. Sıralama kesindir: **önce `PROJE_DURUMU.md`, sonra `CLAUDE.md`.** İkisi de okunmadan işe başlanamaz.
+>
+> **HER YENİ OTURUMDA VE HER GÖREVDEN ÖNCE MUTLAKA `CLAUDE.md` VE `PROJE_DURUMU.md` DOSYALARINI OKU. ONAY ALMADAN MİMARİ DEĞİŞİKLİĞİ YAPMA.**
+
+## 1. Proje Nedir
+
+Fiziksel Monopoly tahtasıyla masada oynanan oyunun **dijital bankacısı**. Tahta, piyon ve zar gerçektir. Uygulama oyunu çizmez; yalnızca şunları yönetir:
+
+- Para ve bakiye hareketleri
+- Tapu/emlak sahipliği, kira, ipotek, ev/konak
+- Nasip ve Kamu Fonu kartları
+- Kodes durumu
+- İşlem geçmişi
+
+Oyun tek paylaşılan cihazda (tablet/telefon/bilgisayar) oynanır. Online oda, sunucu, veritabanı ve çok oyunculu senkronizasyon **yoktur**.
+
+## 2. Zorunlu Terminoloji
+
+| Kavram | Zorunlu ad | Yasak |
+|---|---|---|
+| Para birimi | **Tontik Lirası (TL)** | dolar, USD, cash |
+| Şans kartı | **Nasip** | şans, chance, luck card |
+| Ortak havuz | **Kamu Fonu** | kasa, banka |
+| Hapis | **Kodes** | hapis, jail |
+| Faiz | **işlem ücreti / hizmet ücreti** | faiz, interest |
+
+- "Faiz/interest" hiçbir metinde, değişkende veya yorumda geçmez.
+- Para değerleri `int` TL'dir; kuruş yoktur.
+- UI metinleri Türkçedir.
+- Kart metinlerinde kareler **1'den** sayılır ("11. kare" = Kodes). Kodda kareler **0'dan** sayılır (`10` = Kodes). İkisi aynı karedir; hata değildir.
+
+## 3. Hedef Mimari
+
+```
+src/
+  TontikMonopoly.Core/   → Models + Data + Services (GameEngine)
+  TontikMonopoly.Web/    → Blazor WebAssembly arayüzü
+```
+
+Kurallar:
+
+- `Core` hiçbir UI teknolojisine bağımlı değildir: WPF, ASP.NET, Razor, tarayıcı API'si yok.
+- `Web` yalnızca sunumu yapar; iş kuralı `Core` içindedir.
+- `Data/GameData.cs` tahta, kart ve sabitler için **tek doğruluk kaynağıdır**.
+- Sihirli sayı yazılmaz; `GameData` sabitine referans verilir.
+- Sunucu, API, veritabanı eklenmez. Durum tarayıcıda (IndexedDB) tutulur; JSON dışa/içe aktarma desteklenir.
+- Yeni klasör veya proje açmadan önce mevcut yapı kullanılır. Mimari değişiklik ancak kullanıcı onayıyla yapılır.
+
+## 4. Oyun Kuralları (Klasik Monopoly)
+
+- 2–6 oyuncu, başlangıç **1500 TL**, başlangıçtan geçiş **+200 TL**, tahta 40 kare.
+- Başlangıç = 0, Kodes = 10, Kodese Gir = 30, Ücretsiz Otopark = 20.
+- **Kodes:** 50 TL öde veya çift zar at veya çıkış kartı kullan; 3 tur sonunda zorunlu 50 TL. Üst üste 3 çift zar → Kodes.
+- **İpotek:** bedelin %50'si; geri alımda +%10 işlem masrafı.
+- **Yapı:** 4 ev + 1 konak; eşit inşa kuralı; tam renk setinde boş arsa kirası iki katı.
+- **Vergiler:** Tellidede Mezarlığı 200 TL, Lüks Vergisi 100 TL. Ücretsiz Otopark'ta para verilmez.
+- **Kartlar:** 16 Nasip + 16 Kamu Fonu. Deste bitince kullanılan kartlar karıştırılıp yeniden konur.
+- **Açık artırma yok.** Satın almayan oyuncu mülkü Kamu Fonu'na bırakır.
+- **Kamu Fonu'na satış:** Oyuncu kendi mülkünü Kamu Fonu'na satabilir; bedelin **%75'ini** alır. Mülk sahipsiz kalır. Ev/konak varsa önce satılmalı; ipotekli mülk satılamaz.
+- **Nasip 6–7:** En yakın Uğrak Noktası'na gidilir; kira **1.5 kat** alınır, küsurat yukarı yuvarlanır.
+- **Nasip 8:** En yakın Kamu Hizmeti'ne gidilir. Başkasının mülküyse yeniden zar atılır ve toplamın **10 katı** ödenir. Sahipsizse satın alma teklifi çıkar.
+- Nasip 11 ve Kamu Fonu 5: Kodes'ten ücretsiz çıkış kartı.
+
+## 5. Arayüz
+
+- Oyuncular renkle değil **fotoğraf + isim** ile gösterilir: fotoğraf üstte, isim altta.
+- Fotoğraf opsiyoneldir; yüklenmezse ismin baş harfi avatar olarak gösterilir.
+- Fotoğraflar tarayıcıda saklanır; sunucuya gönderilmez.
+- Mobil öncelikli, responsive tasarım. iOS Safari, Android Chrome ve Windows tarayıcılarında çalışır.
+- Uygulama bir tahta çizici değil, **bankacı panelidir**. Tahta görünümü ancak kullanıcı isterse eklenir.
+- Ses varsayılan olarak yoktur; hafif CSS animasyonları kullanılabilir.
+- Yapay zekâ bankacı varsayılan olarak harici API kullanmaz; kural motoru işlemleri yönetir ve günlükte açıklar.
+
+## 6. Geliştirme Kuralları
+
+- Her görevden önce **önce `PROJE_DURUMU.md`, sonra `CLAUDE.md`** okunur; bu sıra zorunludur ve atlanamaz.
+- Onay alınmadan mimari değişiklik, dosya silme veya yeni teknoloji ekleme yapılmaz.
+- Her önemli işlemden sonra `PROJE_DURUMU.md` güncellenir.
+- Kod tesliminden önce: derleniyor mu, "faiz/kasa/chance" geçiyor mu, katman ihlali var mı, sihirli sayı var mı?
+- WPF, TypeScript istemci ve ASP.NET API bu projede kullanılmaz; bunlar geçiş dönemi kalıntılarıdır ve onayla kaldırılır.
+- Derleme: `dotnet build`
+- Web çalıştırma: `dotnet run --project src/TontikMonopoly.Web`
+
+## 7. Varsayılanlar (aksi söylenmedikçe)
+
+- Arayüz teknolojisi: Blazor WebAssembly, statik hosting.
+- Oyun modu: aynı cihazda sırayla.
+- Fotoğraf: opsiyonel, baş harf yedeği, IndexedDB.
+- Ses: yok. Animasyon: hafif.
+- AI bankacı: kural motoru + açıklamalı günlük; harici AI yok.
+- Şehir grupları: mevcut dağılım korunur.
+- Kayıt: IndexedDB + JSON dışa/içe aktarma.

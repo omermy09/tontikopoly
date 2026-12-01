@@ -1,0 +1,13 @@
+# .NET derleme çıktıları
+bin/
+obj/
+publish/
+
+# Visual Studio / Rider
+.vs/
+.idea/
+*.user
+*.suo
+
+# Yerel Claude ayarları
+.claude/settings.local.json

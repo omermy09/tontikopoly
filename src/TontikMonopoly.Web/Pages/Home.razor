@@ -1,0 +1,122 @@
+﻿@page "/"
+@implements IDisposable
+@inject GameSession Session
+@inject PhotoStore Photos
+@inject HistoryStore History
+@inject BackupTracker Backup
+@inject ArchiveExporter Exporter
+
+<PageTitle>Tontikopoly — Dijital Bankacı</PageTitle>
+
+@if (!_ready)
+{
+    <div class="boot">
+        <div class="boot-spinner"></div>
+        <p>Banka hazırlanıyor…</p>
+    </div>
+}
+else
+{
+    @* Depolama yazması başarısızsa işlem bellekte kalır ama cihazdan silinirse gider;
+       bu iki ekranın üstünde tek yerde uyarı olarak gösterilir. *@
+    @if (Session.StorageError is { Length: > 0 } storageError)
+    {
+        <div class="storage-alert" role="alert">
+            <p class="alert">@storageError</p>
+            <div class="alert-actions">
+                <button class="btn ghost" type="button" @onclick="Session.ClearStorageError">Tamam</button>
+            </div>
+        </div>
+    }
+
+    @* Kalıcılık izni yoksa tarayıcı veriyi kendiliğinden silebilir. İzin bir dokunuşla istenir;
+       verildiğinde tarayıcının otomatik silme mekanizmaları bu siteyi atlar ve şerit kalkar. *@
+    @if (Backup.IsDue(HasContent))
+    {
+        <div class="backup-alert" role="status">
+            <p class="alert">
+                <strong>Verin kalıcı değil.</strong>
+                Tarayıcı yer sıkışınca ya da site haftalarca açılmayınca veriyi silebilir.
+                <b>Kalıcı Yap</b> izniyle bu otomatik silme kapanır. @Backup.StatusText
+            </p>
+            @if (_persistMessage is not null)
+            {
+                <p class="alert">@_persistMessage</p>
+            }
+            <div class="alert-actions">
+                <button class="btn ghost" type="button" @onclick="MakePersistentAsync">Kalıcı Yap</button>
+                @if (Session.State.IsSessionStarted)
+                {
+                    <button class="btn ghost" type="button" @onclick="Exporter.ExportSessionAsync">Oturumu Dışa Aktar</button>
+                }
+                @if (History.Memories.Count > 0)
+                {
+                    <button class="btn ghost" type="button" @onclick="Exporter.ExportHistoryAsync">Anıları Dışa Aktar</button>
+                }
+                <button class="btn ghost" type="button" @onclick="Backup.DismissAsync">Kapat</button>
+            </div>
+        </div>
+    }
+
+    @if (!Session.State.IsSessionStarted)
+    {
+        <SetupScreen />
+    }
+    else
+    {
+        <GameScreen />
+    }
+}
+
+@code {
+    private bool _ready;
+    private string? _persistMessage;
+
+    /// <summary>Yedeklenecek bir şey var mı: başlamış oturum ya da tamamlanmış anı.</summary>
+    private bool HasContent => Session.State.IsSessionStarted || History.Memories.Count > 0;
+
+    /// <summary>
+    /// Şeridin "bu içerik için konuşuldu" işareti. Oyun içi her işlemde değişmesin diye
+    /// yalnızca yeni oturum başlangıcı ve kapanmış oturum sayısı sayılır.
+    /// </summary>
+    private int ContentStamp => History.Memories.Count * 1000 + (Session.State.IsSessionStarted ? 1 : 0);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Session.InitializeAsync();
+        await Photos.LoadAsync();
+        await History.LoadAsync();
+        await Backup.LoadAsync();
+        await Backup.RefreshPersistenceAsync();
+
+        Backup.ContentStamp = ContentStamp;
+        Session.Changed += OnChanged;
+        Backup.Changed += OnChanged;
+
+        // Görünmez ilk deneme; bazı tarayıcılar etkileşim beklemeden izin verir.
+        _ = Backup.RequestPersistentAsync();
+
+        _ready = true;
+    }
+
+    private void OnChanged()
+    {
+        Backup.ContentStamp = ContentStamp;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task MakePersistentAsync()
+    {
+        bool granted = await Backup.RequestPersistentAsync();
+        _persistMessage = granted
+            ? null
+            : "Tarayıcı kalıcı izni vermedi. Gizli sekmedeysen ya da site verisi kısıtlıysa normal sekmeye geç; " +
+              "izin gelmezse indirdiğin JSON yedeği tek güvence.";
+    }
+
+    public void Dispose()
+    {
+        Session.Changed -= OnChanged;
+        Backup.Changed -= OnChanged;
+    }
+}

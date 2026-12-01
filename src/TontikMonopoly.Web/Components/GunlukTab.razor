@@ -1,0 +1,80 @@
+@implements IDisposable
+@inject GameSession Session
+
+@if (_message is not null)
+{
+    <p class="message @(_messageIsError ? "error" : "ok")">@_message</p>
+}
+
+<section class="panel">
+    <div class="panel-head">
+        <h2>Geri Alma</h2>
+        <span class="muted small">Son @GameEngine.MaxUndoSteps işlem</span>
+    </div>
+
+    @if (Undoable.Count == 0)
+    {
+        <p class="empty-state">Geri alınacak işlem yok.</p>
+    }
+    else
+    {
+        <ul class="undo-list">
+            @for (int i = 0; i < Undoable.Count; i++)
+            {
+                var rank = i;
+                <li class="undo-item @(rank == 0 ? "" : "queued")">
+                    <div class="undo-text">
+                        <span class="log-turn">@(rank == 0 ? "En son işlem" : "Bundan önceki")</span>
+                        <strong>@Undoable[rank]</strong>
+                    </div>
+                    <button class="btn ghost danger" type="button" disabled="@(rank > 0)"
+                            title="@(rank > 0 ? "Önce en son işlemi geri alın" : null)" @onclick="UndoLast">
+                        Geri Al
+                    </button>
+                </li>
+            }
+        </ul>
+        <p class="hint">Geri alma son işlemden geriye doğru adım adım çalışır. Günlükten satır silinmez; işlem "geri alındı" olarak eklenir.</p>
+    }
+</section>
+
+<section class="panel">
+    <div class="panel-head">
+        <h2>İşlem Günlüğü</h2>
+        <span class="muted small">@State.GameLog.Count işlem · en yeni üstte</span>
+    </div>
+
+    @if (State.GameLog.Count == 0)
+    {
+        <p class="empty-state">Henüz işlem yok.</p>
+    }
+    else
+    {
+        <LogList Entries="Entries" />
+    }
+</section>
+
+@code {
+    private string? _message;
+    private bool _messageIsError;
+
+    private GameEngine Engine => Session.Engine;
+    private GameState State => Engine.State;
+    private IReadOnlyList<string> Undoable => Engine.UndoDescriptions;
+
+    /// <summary>Günlük eklenme sırasıyla tutulur; ekran en yeniyi üstte gösterir.</summary>
+    private IEnumerable<GameLogEntry> Entries => Enumerable.Reverse(State.GameLog);
+
+    protected override void OnInitialized() => Session.Changed += OnSessionChanged;
+
+    private void OnSessionChanged() => InvokeAsync(StateHasChanged);
+
+    private void UndoLast()
+    {
+        var result = Engine.UndoLast();
+        _message = result.Message;
+        _messageIsError = !result.Success;
+    }
+
+    public void Dispose() => Session.Changed -= OnSessionChanged;
+}

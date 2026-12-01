@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f4f1ea" />
+    <title>Tontikopoly — Dijital Bankacı</title>
+    <base href="/" />
+    <script>
+        // GitHub Pages'te proje sitesi (/depo/) altında açılınca taban yolunu ayarla.
+        // Alan adı github.io değilse (localhost, özel alan adı) "/" olarak kalır.
+        (function () {
+            if (!location.hostname.endsWith("github.io")) return;
+            var segments = location.pathname.split("/").filter(Boolean);
+            if (segments.length > 0)
+                document.querySelector("base").setAttribute("href", "/" + segments[0] + "/");
+        })();
+    </script>
+    <link rel="preload" id="webassembly" />
+    <link rel="stylesheet" href="css/app.css" />
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <script type="importmap"></script>
+    <style>
+        #app {
+            min-height: 100vh;
+        }
+
+        .boot-screen {
+            position: fixed;
+            inset: 0;
+            display: grid;
+            place-content: center;
+            justify-items: center;
+            gap: 18px;
+            background: #f4f1ea;
+            color: #1c1917;
+            font-family: "Segoe UI", system-ui, sans-serif;
+        }
+
+        .boot-screen span {
+            font-size: .72rem;
+            letter-spacing: .18em;
+            text-transform: uppercase;
+            color: #0f766e;
+            font-weight: 700;
+        }
+
+        .boot-screen h1 {
+            margin: 0;
+            font-size: clamp(2rem, 8vw, 3.4rem);
+            letter-spacing: -.03em;
+        }
+
+        .boot-screen .progress {
+            width: 180px;
+            height: 4px;
+            border-radius: 999px;
+            background: #e0d9cc;
+            overflow: hidden;
+        }
+
+        .boot-screen .progress::after {
+            content: "";
+            display: block;
+            width: 40%;
+            height: 100%;
+            border-radius: inherit;
+            background: #0f766e;
+            animation: boot-slide 1.2s ease-in-out infinite alternate;
+        }
+
+        @keyframes boot-slide {
+            from { transform: translateX(-10%); }
+            to { transform: translateX(160%); }
+        }
+    </style>
+</head>
+
+<body>
+    <div id="app">
+        <div class="boot-screen">
+            <span>Dijital Bankacı</span>
+            <h1>Tontikopoly</h1>
+            <div class="progress"></div>
+        </div>
+    </div>
+
+    <div id="blazor-error-ui">
+        Bir hata oluştu.
+        <a href="." class="reload">Yenile</a>
+        <span class="dismiss">✕</span>
+    </div>
+
+    <script>
+        window.tontik = (() => {
+            const DB_NAME = "tontikopoly";
+            const STORE = "kv";
+            let dbPromise = null;
+
+            function db() {
+                if (!dbPromise) {
+                    dbPromise = new Promise((resolve, reject) => {
+                        const request = indexedDB.open(DB_NAME, 1);
+                        request.onupgradeneeded = () => {
+                            const database = request.result;
+                            if (!database.objectStoreNames.contains(STORE)) {
+                                database.createObjectStore(STORE);
+                            }
+                        };
+                        request.onsuccess = () => resolve(request.result);
+                        request.onerror = () => reject(request.error);
+                    });
+                }
+                return dbPromise;
+            }
+
+            function transaction(mode, action) {
+                return db().then(database => new Promise((resolve, reject) => {
+                    const tx = database.transaction(STORE, mode);
+                    const store = tx.objectStore(STORE);
+                    const request = action(store);
+                    tx.oncomplete = () => resolve(request ? request.result : undefined);
+                    tx.onerror = () => reject(tx.error);
+                    tx.onabort = () => reject(tx.error);
+                }));
+            }
+
+            return {
+                get: key => transaction("readonly", store => store.get(key)).then(value => value ?? null),
+                set: (key, value) => transaction("readwrite", store => store.put(value, key)),
+                remove: key => transaction("readwrite", store => store.delete(key)),
+                clear: () => transaction("readwrite", store => store.clear()),
+                // Kalıcı depolama: tarayıcının veriyi kendiliğinden atmasını engeller,
+                // kotayı büyütmaz. Desteklenmeyen tarayıcıda false döner.
+                persistStorage: () => (navigator.storage && navigator.storage.persist)
+                    ? navigator.storage.persist()
+                    : Promise.resolve(false),
+                // Kalıcılık izni zaten verilmiş mi? (İzin verilmişse tarayıcının otomatik
+                // silme mekanizmaları bu siteyi atlıyor.)
+                storageStatus: () => (navigator.storage && navigator.storage.persisted)
+                    ? navigator.storage.persisted().catch(() => false)
+                    : Promise.resolve(false),
+                download: (filename, text) => {
+                    const blob = new Blob([text], { type: "application/json;charset=utf-8" });
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement("a");
+                    link.href = url;
+                    link.download = filename;
+                    link.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                },
+                // Seçilen fotoğrafı avatar boyutuna indirip JPEG olarak döndürür. Telefon
+                // fotoğrafları 2–5 MB; ham saklanırsa hem depolama hem her anının kopyası şişer.
+                // Anahtar, seçim alanının data-tontik-photo özelliğidir (PhotoStore.InputKey).
+                shrinkImage: async (key, maxSide, quality) => {
+                    const input = document.querySelector(`[data-tontik-photo="${key}"] input[type="file"]`);
+                    const file = input && input.files && input.files[0];
+                    if (!file) {
+                        return { ok: false, error: "Seçilen dosya bulunamadı." };
+                    }
+                    let bitmap;
+                    try {
+                        bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+                    } catch {
+                        try {
+                            bitmap = await createImageBitmap(file);
+                        } catch {
+                            return { ok: false, error: "Bu dosya bir resim değil ya da tarayıcı açamadı." };
+                        }
+                    }
+                    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+                    const width = Math.max(1, Math.round(bitmap.width * scale));
+                    const height = Math.max(1, Math.round(bitmap.height * scale));
+                    const canvas = document.createElement("canvas");
+                    canvas.width = width;
+                    canvas.height = height;
+                    const context = canvas.getContext("2d");
+                    context.fillStyle = "#ffffff";
+                    context.fillRect(0, 0, width, height);
+                    context.drawImage(bitmap, 0, 0, width, height);
+                    bitmap.close();
+                    const blob = await new Promise((resolve, reject) => canvas.toBlob(
+                        result => result ? resolve(result) : reject(new Error("Fotoğraf kodlanamadı.")),
+                        "image/jpeg", quality));
+                    const dataUrl = await new Promise((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(reader.result);
+                        reader.onerror = () => reject(reader.error);
+                        reader.readAsDataURL(blob);
+                    });
+                    return { ok: true, dataUrl, width, height, bytes: blob.size };
+                }
+            };
+        })();
+    </script>
+
+    <script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
+</body>
+
+</html>

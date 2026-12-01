@@ -1,0 +1,309 @@
+@implements IDisposable
+@inject GameSession Session
+@inject HistoryStore History
+@inject ArchiveExporter Exporter
+
+@if (_message is not null)
+{
+    <p class="message @(_messageIsError ? "error" : "ok")">@_message</p>
+}
+
+<section class="panel">
+    <div class="panel-head">
+        <h2>Kazananlar</h2>
+        <span class="muted small">@Memories.Count anı</span>
+    </div>
+
+    @if (Winners.Count == 0)
+    {
+        <p class="empty-state">Henüz kazananı seçilmiş oturum yok. "Oturumu Bitir"de kazanan seçilirse burada listelenir.</p>
+    }
+    else
+    {
+        <ul class="winner-list">
+            @foreach (var memory in Winners)
+            {
+                <li class="winner-row">
+                    <span class="winner-name">@memory.WinnerName</span>
+                    <span class="muted small">@WinnerBalance(memory).ToString("N0") TL · @memory.State.Players.Count oyuncu</span>
+                    <span class="muted small">@memory.EndedAt.ToString("dd.MM.yyyy HH:mm")</span>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+<section class="panel">
+    <div class="panel-head">
+        <h2>Anılar</h2>
+        <span class="muted small">Yeni oturum bu kayıtları silmez</span>
+    </div>
+
+    <div class="memory-toolbar">
+        <button class="btn ghost" type="button" disabled="@(Memories.Count == 0)" @onclick="ExportAllAsync">
+            Tüm Anıları Dışa Aktar
+        </button>
+        <label class="btn ghost file-btn">
+            Geçmiş İçe Aktar
+            <InputFile accept=".json,application/json" OnChange="ImportAsync" />
+        </label>
+    </div>
+
+    @if (Memories.Count == 0)
+    {
+        <p class="empty-state">Henüz tamamlanan oturum yok. "Oturumu Bitir" ile kapattığın her oturum burada anı kartı olarak durur.</p>
+    }
+    else
+    {
+        <div class="memory-list">
+            @foreach (var memory in Memories)
+            {
+                var item = memory;
+                bool open = _expanded.Contains(item.Id);
+                <article class="memory-card">
+                    <div class="memory-head">
+                        <div>
+                            <p class="eyebrow">@item.EndedAt.ToString("dd.MM.yyyy · HH:mm") · @Duration(item)</p>
+                            <h3>@(string.IsNullOrWhiteSpace(item.WinnerName) ? "Kazanan yok" : "Kazanan: " + item.WinnerName)</h3>
+                        </div>
+                        <div class="memory-chips">
+                            <span class="summary-chip">@item.State.Players.Count oyuncu</span>
+                            <span class="summary-chip">@item.State.GameLog.Count işlem</span>
+                            <span class="summary-chip">@OwnedCount(item)/@TradeableCount mülk sahipli</span>
+                        </div>
+                    </div>
+
+                    <div class="memory-players">
+                        @for (int i = 0; i < item.State.Players.Count; i++)
+                        {
+                            var player = item.State.Players[i];
+                            <span class="memory-player @(player.Id == item.WinnerId ? "winner" : "")">
+                                <PlayerAvatar PlayerId="@player.Id" Name="@player.Name" Accent="@UiPalette.AccentAt(i)"
+                                              PhotoUrl="@PhotoOf(item, player.Id)" UseStore="false" />
+                                <span class="memory-player-meta">
+                                    <strong>@player.Name</strong>
+                                    <span class="balance">@player.Balance.ToString("N0") TL</span>
+                                </span>
+                                @if (player.IsBankrupt)
+                                {
+                                    <span class="badge danger">İflas</span>
+                                }
+                                @if (player.IsInKodes)
+                                {
+                                    <span class="badge danger">Kodes</span>
+                                }
+                            </span>
+                        }
+                    </div>
+
+                    <div class="memory-actions">
+                        <button class="btn ghost small-btn" type="button" @onclick="() => Toggle(item.Id)">
+                            @(open ? "Detayı Kapat" : "Detayı Aç")
+                        </button>
+                        <button class="btn ghost small-btn" type="button" @onclick="() => ExportAsync(item)">
+                            JSON olarak Dışa Aktar
+                        </button>
+                        <button class="btn ghost danger small-btn" type="button" @onclick="() => RemoveAsync(item)">
+                            Sil
+                        </button>
+                    </div>
+
+                    @if (open)
+                    {
+                        <div class="memory-detail">
+                            <div class="modal-section">
+                                <h3>Mülk özeti</h3>
+                                @foreach (var player in item.State.Players)
+                                {
+                                    var owned = item.State.Properties.Where(p => p.OwnerId == player.Id).ToList();
+                                    <p class="memory-owner">
+                                        <strong>@player.Name</strong>
+                                        <span class="muted small">@owned.Count mülk</span>
+                                    </p>
+                                    if (owned.Count > 0)
+                                    {
+                                        <div class="memory-props">
+                                            @foreach (var property in owned)
+                                            {
+                                                <span class="memory-prop @(property.IsMortgaged ? "mortgaged" : "")">@PropertyLabel(property)</span>
+                                            }
+                                        </div>
+                                    }
+                                }
+                                <p class="memory-owner">
+                                    <strong>Sahipsiz</strong>
+                                    <span class="muted small">@UnownedCount(item) kare</span>
+                                </p>
+                            </div>
+
+                            <div class="modal-section">
+                                <h3>Tam günlük</h3>
+                                @if (item.State.GameLog.Count == 0)
+                                {
+                                    <p class="empty-state">Bu oturumda işlem günlüğü boş.</p>
+                                }
+                                else
+                                {
+                                    <LogList Entries="Enumerable.Reverse(item.State.GameLog)" />
+                                }
+                            </div>
+                        </div>
+                    }
+                </article>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private readonly HashSet<string> _expanded = new();
+    private string? _message;
+    private bool _messageIsError;
+
+    private IReadOnlyList<SessionMemory> Memories => History.Memories;
+
+    private IReadOnlyList<SessionMemory> Winners =>
+        Memories.Where(m => !string.IsNullOrWhiteSpace(m.WinnerName)).ToList();
+
+    private static int TradeableCount => GameData.BoardProperties.Count(p => p.Type != PropertyType.OzelKare);
+
+    protected override void OnInitialized() => History.Changed += OnHistoryChanged;
+
+    private void OnHistoryChanged() => InvokeAsync(StateHasChanged);
+
+    private void Toggle(string id)
+    {
+        if (!_expanded.Remove(id))
+            _expanded.Add(id);
+    }
+
+    private async Task ExportAsync(SessionMemory memory) =>
+        await Session.DownloadAsync($"tontikopoly-ani-{memory.EndedAt:yyyyMMdd-HHmm}.json", GameSerializer.ToJson(memory));
+
+    private Task ExportAllAsync() => Exporter.ExportHistoryAsync();
+
+    private async Task RemoveAsync(SessionMemory memory)
+    {
+        bool confirmed = await Session.ConfirmAsync(
+            $"Anı silinsin mi? {memory.EndedAt:dd.MM.yyyy HH:mm} — {(string.IsNullOrWhiteSpace(memory.WinnerName) ? "kazanan yok" : memory.WinnerName)}. " +
+            "Cihaza indirdiğin JSON yedeği silinmez.");
+        if (!confirmed)
+            return;
+
+        await History.RemoveAsync(memory.Id);
+        _expanded.Remove(memory.Id);
+        _message = "Anı silindi.";
+        _messageIsError = false;
+    }
+
+    private async Task ImportAsync(InputFileChangeEventArgs e)
+    {
+        _message = null;
+
+        try
+        {
+            const int maxSize = 32 * 1024 * 1024;
+            var file = e.File;
+            if (file.Size > maxSize)
+            {
+                SetError("Dosya 32 MB'tan büyük.");
+                return;
+            }
+
+            await using var stream = file.OpenReadStream(maxSize);
+            using var reader = new StreamReader(stream);
+            string json = await reader.ReadToEndAsync();
+
+            var parsed = ParseMemories(json);
+            var valid = parsed.Where(IsValid).ToList();
+            if (valid.Count == 0)
+            {
+                SetError("Bu dosyada geçerli anı kaydı bulunamadı. Cari oturum yedeğini Geçmiş'ten değil, üstteki \"İçe Aktar\"dan yükle.");
+                return;
+            }
+
+            int skipped = parsed.Count - valid.Count;
+            string skipNote = skipped > 0 ? $" {skipped} kayıt tahta yapısı uyuşmadığı için atlanacak." : "";
+            bool confirmed = await Session.ConfirmAsync($"{valid.Count} anı kaydı Geçmişe eklensin mi? Mevcut anılar korunur.{skipNote}");
+            if (!confirmed)
+                return;
+
+            await History.MergeAsync(valid);
+            _message = $"{valid.Count} anı içe aktarıldı." + (skipped > 0 ? $" {skipped} kayıt atlandı." : "");
+            _messageIsError = false;
+        }
+        catch
+        {
+            SetError("Dosya okunamadı.");
+        }
+    }
+
+    /// <summary>Toplu arşiv, anı listesi ve tek anı biçimlerini kabul eder.</summary>
+    private static List<SessionMemory> ParseMemories(string json)
+    {
+        var archive = GameSerializer.FromJson<TontikHistoryArchive>(json);
+        if (archive?.Memories is { Count: > 0 })
+            return archive.Memories;
+
+        var list = GameSerializer.FromJson<List<SessionMemory>>(json);
+        if (list is { Count: > 0 })
+            return list;
+
+        var single = GameSerializer.FromJson<SessionMemory>(json);
+        return single is null ? new List<SessionMemory>() : new List<SessionMemory> { single };
+    }
+
+    /// <summary>
+    /// Gerçek anı kaydı bitiş tarihine ve tam tahtaya sahiptir. Bitiş tarihi olmayan
+    /// kayıt cari oturum yedeğidir (TontikArchive) ve Geçmişe alınmaz.
+    /// </summary>
+    private static bool IsValid(SessionMemory memory) =>
+        memory is not null &&
+        !string.IsNullOrWhiteSpace(memory.Id) &&
+        memory.EndedAt != default &&
+        memory.State?.Properties?.Count == GameData.BoardSize;
+
+    private static int WinnerBalance(SessionMemory memory)
+    {
+        var winner = memory.State.Players.FirstOrDefault(p => p.Id == memory.WinnerId);
+        return winner?.Balance ?? memory.State.Players.Select(p => p.Balance).DefaultIfEmpty(0).Max();
+    }
+
+    private static int OwnedCount(SessionMemory memory) => memory.State.Properties.Count(p => p.HasOwner);
+
+    private static int UnownedCount(SessionMemory memory) =>
+        memory.State.Properties.Count(p => !p.HasOwner && p.Type != PropertyType.OzelKare);
+
+    private static string? PhotoOf(SessionMemory memory, int playerId) =>
+        memory.Photos is not null && memory.Photos.TryGetValue(playerId, out var photo) ? photo : null;
+
+    private static string PropertyLabel(Property property)
+    {
+        string label = property.Name;
+        if (property.IsKonak)
+            label += " · konak";
+        else if (property.Houses > 0)
+            label += $" · {property.Houses} ev";
+        if (property.IsMortgaged)
+            label += " · ipotekli";
+        return label;
+    }
+
+    private static string Duration(SessionMemory memory)
+    {
+        var span = memory.EndedAt - memory.State.StartedAt;
+        if (span <= TimeSpan.Zero)
+            return "—";
+        if (span.TotalHours >= 1)
+            return $"{(int)span.TotalHours} sa {span.Minutes} dk";
+        return $"{Math.Max(1, (int)span.TotalMinutes)} dk";
+    }
+
+    private void SetError(string message)
+    {
+        _message = message;
+        _messageIsError = true;
+    }
+
+    public void Dispose() => History.Changed -= OnHistoryChanged;
+}

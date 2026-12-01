@@ -1,0 +1,175 @@
+@inject GameSession Session
+@inject PhotoStore Photos
+
+<section class="setup">
+    <header class="hero">
+        <p class="eyebrow">Dijital Bankacı</p>
+        <h1>Tontikopoly</h1>
+        <p class="lead">Tahta, piyon ve zar masada; para, tapu ve kira burada. 2–6 oyuncu ekleyip oturumu başlatın.</p>
+    </header>
+
+    @if (Session.Announcement is { Length: > 0 } announcement)
+    {
+        <p class="message ok">@announcement</p>
+    }
+
+    <section class="panel setup-panel">
+        <div class="panel-head">
+            <h2>Oyuncular</h2>
+            <span class="muted small">@Players.Count / @GameData.MaxPlayers</span>
+        </div>
+
+        @if (CarriedPlayers.Count > 0)
+        {
+            <div class="photo-carry" role="status">
+                <p class="photo-carry-text">
+                    <strong>Fotoğraflar önceki oturumdan.</strong>
+                    @CarriedPlayers.Count oyuncunun fotoğrafı korundu. Yenilemek istediğin oyuncu için
+                    <b>Kamerayla çek</b> veya <b>Galeriden seç</b>; aynı kadro oynayacaksa değiştirmeden devam edebilirsin.
+                </p>
+                <div class="photo-carry-actions">
+                    <button class="btn ghost" type="button" @onclick="KeepCarriedAsync">Olduğu gibi kalsın</button>
+                    <button class="btn ghost danger" type="button" @onclick="ClearCarriedAsync">Hepsini temizle</button>
+                </div>
+            </div>
+        }
+
+        @if (Players.Count == 0)
+        {
+            <p class="empty-state">Henüz oyuncu yok. İlk oyuncunun adını yazın.</p>
+        }
+        else
+        {
+            <div class="setup-players">
+                @for (int i = 0; i < Players.Count; i++)
+                {
+                    var player = Players[i];
+                    int index = i;
+                    string cameraKey = PhotoStore.InputKey(player.Id, "kamera");
+                    string galleryKey = PhotoStore.InputKey(player.Id, "galeri");
+                    <div class="setup-player">
+                        <PlayerAvatar PlayerId="@player.Id" Name="@player.Name" Accent="@UiPalette.AccentAt(index)" />
+                        <div class="grow">
+                            <strong>@player.Name</strong>
+                            <span class="muted small">@player.Balance.ToString("N0") TL</span>
+                            @if (Photos.HasCarriedOver(player.Id))
+                            {
+                                <span class="badge carried-badge">önceki oturum</span>
+                            }
+                        </div>
+                        <div class="photo-actions">
+                            <label class="btn ghost file-btn" data-tontik-photo="@cameraKey">
+                                Kamerayla çek
+                                <InputFile accept="image/*" capture="environment" OnChange="e => OnPhotoSelected(player.Id, e, cameraKey)" />
+                            </label>
+                            <label class="btn ghost file-btn" data-tontik-photo="@galleryKey">
+                                Galeriden seç
+                                <InputFile accept="image/*" OnChange="e => OnPhotoSelected(player.Id, e, galleryKey)" />
+                            </label>
+                            @if (Photos.Get(player.Id) is not null)
+                            {
+                                <button class="btn ghost danger" type="button" @onclick="() => RemovePhoto(player.Id)">Fotoğrafı sil</button>
+                            }
+                        </div>
+                        <button class="btn ghost danger" type="button" @onclick="() => RemovePlayer(player.Id)">Çıkar</button>
+                    </div>
+                }
+            </div>
+        }
+
+        <form class="add-player" @onsubmit="AddPlayer" @onsubmit:preventDefault>
+            <input class="text-input" maxlength="24" placeholder="Oyuncu adı" @bind="_name" @bind:event="oninput" />
+            <button class="btn primary" type="submit" disabled="@(!CanAdd)">Ekle</button>
+        </form>
+
+        @if (_error is not null)
+        {
+            <p class="alert">@_error</p>
+        }
+
+        <p class="hint">Fotoğraf opsiyoneldir; yüklenmezse ismin baş harfi kullanılır. Büyük fotoğraflar otomatik olarak avatar boyutuna küçültülür. Yeni oturumda her oyuncu için yeni fotoğraf çekebilirsiniz; önceki fotoğraflar siz değiştirmedikçe korunur. Fotoğraflar yalnızca bu cihazda saklanır, sunucuya gönderilmez.</p>
+
+        @if (Photos.Snapshot().Count > 0)
+        {
+            <button class="btn ghost danger" type="button" @onclick="ClearPhotosAsync">Tüm fotoğrafları temizle</button>
+        }
+    </section>
+
+    <button class="btn primary big start-btn" type="button" disabled="@(Players.Count < GameData.MinPlayers)" @onclick="StartSession">
+        Oturumu Başlat
+    </button>
+</section>
+
+@code {
+    private string _name = "";
+    private string? _error;
+
+    private List<Player> Players => Session.State.Players;
+    private bool CanAdd => !string.IsNullOrWhiteSpace(_name) && Players.Count < GameData.MaxPlayers;
+
+    /// <summary>Fotoğrafı önceki oturumdan gelen oyuncular; pano ve rozetler bunlara göre çizilir.</summary>
+    private List<Player> CarriedPlayers => Players.Where(p => Photos.HasCarriedOver(p.Id)).ToList();
+
+    private void AddPlayer()
+    {
+        _error = null;
+
+        if (Session.Engine.AddPlayer(_name) is null)
+        {
+            _error = Players.Count >= GameData.MaxPlayers
+                ? "En fazla 6 oyuncu eklenebilir."
+                : "Oyuncu adı boş olamaz.";
+        }
+
+        _name = "";
+    }
+
+    private async Task RemovePlayer(int playerId)
+    {
+        var result = Session.Engine.RemovePlayer(playerId);
+        if (!result.Success)
+            _error = result.Message;
+        await Photos.RemoveAsync(playerId);
+    }
+
+    private async Task RemovePhoto(int playerId) => await Photos.RemoveAsync(playerId);
+
+    private async Task OnPhotoSelected(int playerId, InputFileChangeEventArgs e, string inputKey)
+    {
+        _error = await Photos.SetFromFileAsync(playerId, e, inputKey);
+    }
+
+    private Task KeepCarriedAsync() => Photos.KeepCarriedOverAsync();
+
+    private async Task ClearCarriedAsync()
+    {
+        int count = CarriedPlayers.Count;
+        bool confirmed = await Session.ConfirmAsync(
+            $"{count} oyuncunun önceki fotoğrafı silinsin mi? Avatarlar baş harfe döner; istersen yeni fotoğraf çekebilirsin.");
+        if (!confirmed)
+            return;
+
+        await Photos.ClearCarriedOverPhotosAsync();
+    }
+
+    private async Task ClearPhotosAsync()
+    {
+        bool confirmed = await Session.ConfirmAsync("Tüm oyuncu fotoğrafları silinsin mi?");
+        if (!confirmed)
+            return;
+
+        await Photos.ClearAsync();
+    }
+
+    private void StartSession()
+    {
+        _error = null;
+        if (!Session.Engine.StartSession())
+        {
+            _error = $"En az {GameData.MinPlayers} oyuncu gerekli.";
+            return;
+        }
+
+        Session.Announcement = null;
+    }
+}

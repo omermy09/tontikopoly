@@ -1,0 +1,51 @@
+name: GitHub Pages'e Yayınla
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: .NET 10 kur
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Yayınla
+        run: dotnet publish src/TontikMonopoly.Web/TontikMonopoly.Web.csproj -c Release -o publish
+
+      - name: Bilinmeyen yollar için SPA yedeği
+        run: cp publish/wwwroot/index.html publish/wwwroot/404.html
+
+      - name: Pages yapılandır
+        uses: actions/configure-pages@v5
+
+      - name: Yayın çıktısını yükle
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: publish/wwwroot
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Yayınla
+        id: deployment
+        uses: actions/deploy-pages@v4

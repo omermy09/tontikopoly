@@ -1,0 +1,485 @@
+@implements IDisposable
+@inject GameSession Session
+
+@if (_message is not null)
+{
+    <p class="message @(_messageIsError ? "error" : "ok")">@_message</p>
+}
+
+<section class="panel">
+    <div class="panel-head">
+        <h2>Kira Hesaplayıcı</h2>
+        <span class="muted small">Hesapla → tutarı göster → Öde</span>
+    </div>
+
+    <div class="form-grid">
+        <label class="field">
+            <span>Mülk</span>
+            <select class="text-input" @bind="_rentPropertyId" @bind:after="ClearQuote">
+                @foreach (var property in RentableProperties)
+                {
+                    <option value="@property.Id">@property.Name@(property.HasOwner ? $" · {OwnerName(property.OwnerId)}" : " · sahipsiz")</option>
+                }
+            </select>
+        </label>
+        <label class="field">
+            <span>Ödeyen</span>
+            <select class="text-input" @bind="_payerId" @bind:after="ClearQuote">
+                @foreach (var player in Players)
+                {
+                    <option value="@player.Id">@player.Name</option>
+                }
+            </select>
+        </label>
+        <label class="field">
+            <span>Zar toplamı (Kamu Hizmeti)</span>
+            <input class="text-input" type="number" min="2" max="12" @bind="_diceSum" @bind:after="ClearQuote" />
+        </label>
+        <label class="field">
+            <span>Kira türü</span>
+            <select class="text-input" @bind="_modifier" @bind:after="ClearQuote">
+                @foreach (RentModifier modifier in Enum.GetValues<RentModifier>())
+                {
+                    <option value="@modifier">@RentTypeLabels.Of(modifier)</option>
+                }
+            </select>
+        </label>
+        <div class="field">
+            <span>&nbsp;</span>
+            <button class="btn primary" type="button" @onclick="CalculateQuote">Hesapla</button>
+        </div>
+    </div>
+
+    @if (_quote is not null)
+    {
+        <div class="rent-result">
+            <div>
+                <span class="muted small">Kira</span>
+                <strong class="rent-amount">@_quote.Amount.ToString("N0") TL</strong>
+            </div>
+            <button class="btn primary" type="button" @onclick="PayRent" disabled="@(!CanPay)">Öde</button>
+            <p>@_quote.Explanation</p>
+        </div>
+    }
+</section>
+
+<section class="panel props-panel">
+    <div class="panel-head">
+        <h2>Emlak</h2>
+        <span class="muted small">@OwnedCount mülk sahipli · 40 kare</span>
+    </div>
+
+    @foreach (var group in Groups)
+    {
+        <div class="group">
+            <div class="group-head">
+                <span class="swatch" style="background:@group.ColorHex"></span>
+                <strong>@group.Name</strong>
+                <span class="muted small">@group.Props.Count kare</span>
+            </div>
+
+            @foreach (var property in group.Props)
+            {
+                <button class="prop-row prop-button" type="button" @onclick="() => OpenProperty(property.Id)">
+                    <span class="swatch" style="background:@property.ColorHex"></span>
+                    <div class="prop-main">
+                        <div class="prop-name">@property.Name</div>
+                        <div class="prop-sub">
+                            <span>@PriceLabel(property)</span>
+                            @if (property.Houses > 0)
+                            {
+                                <span class="house-chip">@HouseLabel(property)</span>
+                            }
+                            @if (property.IsMortgaged)
+                            {
+                                <span class="badge danger">İpotek</span>
+                            }
+                        </div>
+                    </div>
+                    <div class="prop-owner">
+                        @if (property.OwnerId is int ownerId)
+                        {
+                            <span class="owner-chip">@OwnerName(ownerId)</span>
+                        }
+                        else
+                        {
+                            <span class="muted small">Sahipsiz</span>
+                        }
+                        <span class="prop-chevron" aria-hidden="true">›</span>
+                    </div>
+                </button>
+            }
+        </div>
+    }
+</section>
+
+@if (ActiveProperty is not null)
+{
+    var property = ActiveProperty;
+    <div class="overlay" role="dialog" aria-modal="true">
+        <div class="modal wide">
+            <div class="modal-head">
+                <div>
+                    <p class="eyebrow">@PropertyTypeLabel(property)</p>
+                    <h2>@property.Name</h2>
+                </div>
+                <button class="icon-btn" type="button" aria-label="Kapat" title="Kapat" @onclick="CloseProperty">✕</button>
+            </div>
+
+            @if (_message is not null)
+            {
+                <p class="message @(_messageIsError ? "error" : "ok")">@_message</p>
+            }
+
+            <div class="prop-summary">
+                <span class="summary-chip">@SquareLabel(property)</span>
+                <span class="summary-chip">@PriceLabel(property)</span>
+                @if (property.Type == PropertyType.Arsa)
+                {
+                    <span class="summary-chip">Ev: @property.Houses / @GameData.MaxBuildingLevel</span>
+                    <span class="summary-chip">İnşa bedeli: @property.HouseCost TL</span>
+                }
+                @if (property.IsMortgaged)
+                {
+                    <span class="summary-chip danger">İpotekli</span>
+                }
+                <span class="summary-chip">Sahip: @(property.OwnerId is int ownerId ? OwnerName(ownerId) : "Sahipsiz")</span>
+            </div>
+
+            @if (property.Type == PropertyType.OzelKare)
+            {
+                <p class="empty-state">Özel kare; sahiplik veya yapı işlemi yok.</p>
+            }
+            else
+            {
+                <div class="modal-section">
+                    <h3>Sahiplik</h3>
+                    <div class="form-grid">
+                        <label class="field">
+                            <span>Yeni sahip</span>
+                            <select class="text-input" @bind="_ownerSelect">
+                                <option value="0">Sahipsiz</option>
+                                @foreach (var player in Players)
+                                {
+                                    <option value="@player.Id">@player.Name</option>
+                                }
+                            </select>
+                        </label>
+                        <label class="field check">
+                            <input type="checkbox" @bind="_chargePrice" />
+                            <span>Bedeli bakiyeden düş (@property.Price TL)</span>
+                        </label>
+                        <div class="field">
+                            <span>&nbsp;</span>
+                            <button class="btn primary" type="button" @onclick="AssignProperty">Ata</button>
+                        </div>
+                    </div>
+                </div>
+
+                @if (property.HasOwner)
+                {
+                    <div class="modal-section">
+                        <h3>Yapı</h3>
+                        @if (property.Type == PropertyType.Arsa)
+                        {
+                            <p class="muted small">Eşit inşa kuralı uygulanır; kural dışı işlemde onay istenir.</p>
+                            <div class="inline-actions">
+                                <button class="btn ghost" type="button" @onclick="BuildHouse">+ Ev/Konak Kur</button>
+                                <button class="btn ghost" type="button" @onclick="SellHouse" disabled="@(property.Houses == 0)">− Ev/Konak Sat</button>
+                            </div>
+                        }
+                        else
+                        {
+                            <p class="muted small">Bu karede ev/konak yok.</p>
+                        }
+                    </div>
+
+                    <div class="modal-section">
+                        <h3>İpotek ve Kamu Fonu</h3>
+                        <div class="inline-actions">
+                            @if (property.IsMortgaged)
+                            {
+                                <button class="btn ghost" type="button" @onclick="Unmortgage">İpoteği Kaldır (@property.UnmortgageCost TL)</button>
+                            }
+                            else
+                            {
+                                <button class="btn ghost" type="button" @onclick="Mortgage">İpotek Et (+@property.MortgageValue TL)</button>
+                            }
+                            <button class="btn ghost danger" type="button" @onclick="SellToKamuFonu"
+                                    disabled="@(property.IsMortgaged || property.Houses > 0)">
+                                Kamu Fonu'na Sat (+@property.KamuFonuSaleValue TL)
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (_confirmMessage is not null)
+                    {
+                        <div class="confirm-box">
+                            <p>@_confirmMessage</p>
+                            <div class="inline-actions">
+                                <button class="btn ghost" type="button" @onclick="CancelPending">Vazgeç</button>
+                                <button class="btn primary" type="button" @onclick="ConfirmPending">Yine de Uygula</button>
+                            </div>
+                        </div>
+                    }
+                }
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private sealed record PropertyGroup(string Name, string ColorHex, List<Property> Props);
+
+    private string? _message;
+    private bool _messageIsError;
+    private int _activePropertyId = -1;
+    private int _ownerSelect;
+    private bool _chargePrice;
+    private string? _confirmMessage;
+    private Func<OperationResult>? _pendingAction;
+
+    private int _rentPropertyId;
+    private int _payerId;
+    private int _diceSum = 7;
+    private RentModifier _modifier = RentModifier.Normal;
+    private RentQuote? _quote;
+
+    private GameEngine Engine => Session.Engine;
+    private GameState State => Engine.State;
+    private List<Player> Players => State.Players;
+    private int OwnedCount => State.Properties.Count(p => p.HasOwner);
+
+    private Property? ActiveProperty => _activePropertyId < 0 ? null : Engine.GetProperty(_activePropertyId);
+    private Property? RentProperty => Engine.GetProperty(_rentPropertyId);
+
+    private List<Property> RentableProperties =>
+        State.Properties.Where(p => p.Type != PropertyType.OzelKare).ToList();
+
+    private bool CanPay =>
+        _quote is { Amount: > 0 } &&
+        RentProperty?.OwnerId is int ownerId &&
+        ownerId != _payerId;
+
+    private List<PropertyGroup> Groups
+    {
+        get
+        {
+            var groups = new List<PropertyGroup>();
+
+            foreach (var pair in GameData.ColorGroups)
+            {
+                var props = pair.Value
+                    .Select(id => Engine.GetProperty(id))
+                    .Where(p => p is not null)
+                    .Cast<Property>()
+                    .ToList();
+
+                if (props.Count > 0)
+                    groups.Add(new PropertyGroup(ColorName(pair.Key), props[0].ColorHex, props));
+            }
+
+            groups.Add(new PropertyGroup("Uğrak Noktaları", "#64748B", PropertiesByIds(GameData.RailroadIds)));
+            groups.Add(new PropertyGroup("Kamu Hizmetleri", "#06B6D4", PropertiesByIds(GameData.UtilityIds)));
+            groups.Add(new PropertyGroup("Özel Kareler", "#78716c",
+                State.Properties.Where(p => p.Type == PropertyType.OzelKare).ToList()));
+
+            return groups;
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnSessionChanged;
+        EnsureDefaults();
+    }
+
+    private void OnSessionChanged() => InvokeAsync(() =>
+    {
+        EnsureDefaults();
+        StateHasChanged();
+    });
+
+    private void EnsureDefaults()
+    {
+        if (Players.Count > 0 && Engine.GetPlayer(_payerId) is null)
+            _payerId = Players[0].Id;
+
+        if (Engine.GetProperty(_rentPropertyId)?.Type == PropertyType.OzelKare || Engine.GetProperty(_rentPropertyId) is null)
+            _rentPropertyId = RentableProperties.FirstOrDefault()?.Id ?? 0;
+    }
+
+    private List<Property> PropertiesByIds(IEnumerable<int> ids) =>
+        ids.Select(id => Engine.GetProperty(id))
+            .Where(p => p is not null)
+            .Cast<Property>()
+            .ToList();
+
+    private void OpenProperty(int propertyId)
+    {
+        _activePropertyId = propertyId;
+        _ownerSelect = Engine.GetProperty(propertyId)?.OwnerId ?? 0;
+        _chargePrice = false;
+        _confirmMessage = null;
+        _pendingAction = null;
+        _message = null;
+    }
+
+    private void CloseProperty()
+    {
+        _activePropertyId = -1;
+        _confirmMessage = null;
+        _pendingAction = null;
+        _message = null;
+    }
+
+    private void AssignProperty()
+    {
+        if (ActiveProperty is null)
+            return;
+
+        int propertyId = ActiveProperty.Id;
+        int? ownerId = _ownerSelect == 0 ? null : _ownerSelect;
+        Handle(Engine.AssignProperty(propertyId, ownerId, _chargePrice && ownerId.HasValue));
+
+        if (_messageIsError)
+            return;
+
+        _chargePrice = false;
+    }
+
+    private void BuildHouse()
+    {
+        if (ActiveProperty is null)
+            return;
+
+        int propertyId = ActiveProperty.Id;
+        HandleBuildOrSell(Engine.BuildHouse(propertyId), () => Engine.BuildHouse(propertyId, true));
+    }
+
+    private void SellHouse()
+    {
+        if (ActiveProperty is null)
+            return;
+
+        int propertyId = ActiveProperty.Id;
+        HandleBuildOrSell(Engine.SellHouse(propertyId), () => Engine.SellHouse(propertyId, true));
+    }
+
+    private void HandleBuildOrSell(OperationResult result, Func<OperationResult> forceAction)
+    {
+        if (result.NeedsConfirmation)
+        {
+            _confirmMessage = result.Message;
+            _pendingAction = forceAction;
+            _message = null;
+            return;
+        }
+
+        Show(result);
+    }
+
+    private void ConfirmPending()
+    {
+        var action = _pendingAction;
+        _pendingAction = null;
+        _confirmMessage = null;
+
+        if (action is not null)
+            Show(action());
+    }
+
+    private void CancelPending()
+    {
+        _pendingAction = null;
+        _confirmMessage = null;
+    }
+
+    private void Mortgage()
+    {
+        if (ActiveProperty is not null)
+            Show(Engine.MortgageProperty(ActiveProperty.Id));
+    }
+
+    private void Unmortgage()
+    {
+        if (ActiveProperty is not null)
+            Show(Engine.UnmortgageProperty(ActiveProperty.Id));
+    }
+
+    private void SellToKamuFonu()
+    {
+        if (ActiveProperty is not null)
+            Show(Engine.SellPropertyToKamuFonu(ActiveProperty.Id));
+    }
+
+    private void CalculateQuote()
+    {
+        _quote = Engine.CalculateRent(_rentPropertyId, _diceSum, _modifier);
+        _message = null;
+    }
+
+    private void ClearQuote() => _quote = null;
+
+    private void PayRent()
+    {
+        if (_quote is null || !CanPay)
+            return;
+
+        var result = Engine.PayRent(_payerId, _rentPropertyId, _quote.Amount, _quote.Explanation);
+        Show(result);
+
+        if (result.Success)
+            _quote = Engine.CalculateRent(_rentPropertyId, _diceSum, _modifier);
+    }
+
+    private void Handle(OperationResult result)
+    {
+        if (result.NeedsConfirmation)
+        {
+            _confirmMessage = result.Message;
+            return;
+        }
+
+        Show(result);
+    }
+
+    private void Show(OperationResult result)
+    {
+        _message = result.Message;
+        _messageIsError = !result.Success;
+    }
+
+    private string OwnerName(int? ownerId) => Engine.GetPlayer(ownerId)?.Name ?? "Sahipsiz";
+
+    private static string SquareLabel(Property property) => $"{property.Id + 1}. kare";
+
+    private static string PriceLabel(Property property) =>
+        property.Type == PropertyType.OzelKare ? "Özel kare" : $"{property.Price} TL";
+
+    private static string HouseLabel(Property property) =>
+        property.IsKonak ? "Konak" : $"{property.Houses} ev";
+
+    private static string PropertyTypeLabel(Property property) => property.Type switch
+    {
+        PropertyType.Arsa => "Arsa",
+        PropertyType.UgrakNoktasi => "Uğrak Noktası",
+        PropertyType.KamuHizmetti => "Kamu Hizmeti",
+        _ => "Özel Kare"
+    };
+
+    private static string ColorName(PropertyColor color) => color switch
+    {
+        PropertyColor.Kahverengi => "Kahverengi",
+        PropertyColor.AcikMavi => "Açık Mavi",
+        PropertyColor.Pembe => "Pembe",
+        PropertyColor.Turuncu => "Turuncu",
+        PropertyColor.Kirmizi => "Kırmızı",
+        PropertyColor.Sari => "Sarı",
+        PropertyColor.Yesil => "Yeşil",
+        PropertyColor.Lacivert => "Lacivert",
+        _ => color.ToString()
+    };
+
+    public void Dispose() => Session.Changed -= OnSessionChanged;
+}

@@ -1,0 +1,1081 @@
+using TontikMonopoly.Core.Data;
+using TontikMonopoly.Core.Models;
+
+namespace TontikMonopoly.Core.Services;
+
+public class GameEngine
+{
+    /// <summary>Geri alınabilecek en fazla işlem sayısı (ürün kararı: son 2 işlem).</summary>
+    public const int MaxUndoSteps = 2;
+
+    private readonly Random _random;
+    private readonly List<UndoSnapshot> _undoStack = new();
+    private int _logEntryIdCounter = 1;
+
+    public GameState State { get; private set; }
+    public event Action? StateChanged;
+
+    /// <summary>Geri alınan işlemin açıklaması. Bekleyen kart panelinin geri gelmesi için kullanılır.</summary>
+    public event Action<string>? Undone;
+
+    public GameEngine(Random? random = null)
+    {
+        _random = random ?? Random.Shared;
+        State = CreateNewState();
+    }
+
+    public bool HasPlayers => State.Players.Count > 0;
+    public int UndoCount => _undoStack.Count;
+
+    /// <summary>En son geri alınabilir işlemin açıklaması (kart uygulamasıyla eşleştirmek için).</summary>
+    public string? LastUndoDescription { get; private set; }
+
+    /// <summary>Oyuncularda şu anda toplam kaç Kodes çıkış kartı var.</summary>
+    public int KodesExitCardsHeld => State.Players.Sum(p => p.KodesExitCardCount);
+
+    /// <summary>Masada dağıtılacak çıkış kartı kaldı mı (toplam kart sayısı GameData'da).</summary>
+    public bool CanGrantKodesExitCard => KodesExitCardsHeld < GameData.KodesExitCardTotal;
+
+    /// <summary>Geri alınabilir işlemler; en sondaki işlem ilk sıradadır.</summary>
+    public IReadOnlyList<string> UndoDescriptions =>
+        _undoStack.AsEnumerable().Reverse().Select(u => u.Description).ToList();
+
+    private sealed record UndoSnapshot(string Description, string StateJson);
+
+    #region Oturum
+
+    public void LoadState(GameState state)
+    {
+        State = state;
+        State.Players ??= new List<Player>();
+        State.Properties ??= new List<Property>();
+        State.NasipDeck ??= new List<Card>();
+        State.KamuFonuDeck ??= new List<Card>();
+        State.GameLog ??= new List<GameLogEntry>();
+
+        if (State.Properties.Count != GameData.BoardSize)
+            State.Properties = GameData.BoardProperties.Select(CloneProperty).ToList();
+
+        if (State.NasipDeck.Count == 0)
+            State.NasipDeck = CreateShuffledDeck(GameData.NasipCards);
+        if (State.KamuFonuDeck.Count == 0)
+            State.KamuFonuDeck = CreateShuffledDeck(GameData.KamuFonuCards);
+
+        RebuildOwnedProperties();
+        RecalculateLogCounter();
+        _undoStack.Clear();
+        NotifyStateChanged();
+    }
+
+    public Player? AddPlayer(string name)
+    {
+        if (State.IsSessionStarted || State.Players.Count >= GameData.MaxPlayers || string.IsNullOrWhiteSpace(name))
+            return null;
+
+        var player = new Player
+        {
+            Id = State.Players.Count == 0 ? 1 : State.Players.Max(p => p.Id) + 1,
+            Name = name.Trim(),
+            Balance = GameData.StartMoney
+        };
+
+        State.Players.Add(player);
+        AddLog(GameActionType.PlayerAdded, player.Id,
+            $"Oyuncu '{player.Name}' eklendi. Başlangıç bakiyesi: {GameData.StartMoney} TL", -1, GameData.StartMoney);
+        NotifyStateChanged();
+        return player;
+    }
+
+    public OperationResult RemovePlayer(int playerId)
+    {
+        if (State.IsSessionStarted)
+            return OperationResult.Fail("Oturum sürerken oyuncu çıkarılamaz.");
+
+        var player = GetPlayer(playerId);
+        if (player is null)
+            return OperationResult.Fail("Oyuncu bulunamadı.");
+
+        State.Players.Remove(player);
+        NotifyStateChanged();
+        return OperationResult.Ok($"{player.Name} çıkarıldı.");
+    }
+
+    public OperationResult RenamePlayer(int playerId, string name)
+    {
+        var player = GetPlayer(playerId);
+        if (player is null)
+            return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (string.IsNullOrWhiteSpace(name))
+            return OperationResult.Fail("İsim boş olamaz.");
+
+        string oldName = player.Name;
+        string newName = name.Trim();
+        if (oldName == newName)
+            return OperationResult.Ok();
+
+        player.Name = newName;
+        AddLog(GameActionType.PlayerRenamed, playerId, $"Oyuncu adı '{oldName}' → '{newName}' olarak güncellendi.");
+        NotifyStateChanged();
+        return OperationResult.Ok($"{oldName} → {newName}");
+    }
+
+    public bool StartSession()
+    {
+        if (State.Players.Count < GameData.MinPlayers || State.Players.Count > GameData.MaxPlayers)
+            return false;
+
+        ResetRuntimeState();
+        State.IsSessionStarted = true;
+        State.StartedAt = DateTime.Now;
+        AddLog(GameActionType.SessionStart, -1, $"Oturum başladı. {State.Players.Count} oyuncu, başlangıç bakiyesi {GameData.StartMoney} TL.");
+        NotifyStateChanged();
+        return true;
+    }
+
+    public void PrepareNewSession()
+    {
+        ResetRuntimeState();
+        State.IsSessionStarted = false;
+        NotifyStateChanged();
+    }
+
+    private void ResetRuntimeState()
+    {
+        foreach (var player in State.Players)
+        {
+            player.Balance = GameData.StartMoney;
+            player.IsInKodes = false;
+            player.KodesExitCardCount = 0;
+            player.IsBankrupt = false;
+            player.OwnedPropertyIds.Clear();
+        }
+
+        foreach (var property in State.Properties)
+        {
+            property.OwnerId = null;
+            property.Houses = 0;
+            property.IsMortgaged = false;
+        }
+
+        State.NasipDeck = CreateShuffledDeck(GameData.NasipCards);
+        State.KamuFonuDeck = CreateShuffledDeck(GameData.KamuFonuCards);
+        State.GameLog.Clear();
+        _logEntryIdCounter = 1;
+        _undoStack.Clear();
+    }
+
+    public SessionMemory EndSession(int? winnerId)
+    {
+        var winner = winnerId.HasValue ? GetPlayer(winnerId.Value) : null;
+        string description = winner is null
+            ? "Oturum bitirildi. Kazanan seçilmedi."
+            : $"Oturum bitirildi. Kazanan: {winner.Name} ({winner.Balance:N0} TL).";
+
+        AddLog(GameActionType.SessionEnd, winner?.Id ?? -1, description);
+        NotifyStateChanged();
+
+        return new SessionMemory
+        {
+            EndedAt = DateTime.Now,
+            WinnerId = winner?.Id,
+            WinnerName = winner?.Name ?? "",
+            State = GameSerializer.Clone(State)
+        };
+    }
+
+    #endregion
+
+    #region Para ve Kodes
+
+    public OperationResult BankTransaction(int playerId, int amount, string description)
+    {
+        var player = GetPlayer(playerId);
+        if (player is null)
+            return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (amount == 0)
+            return OperationResult.Fail("Tutar 0 olamaz.");
+
+        string note = string.IsNullOrWhiteSpace(description) ? "Bakiye düzeltmesi" : description.Trim();
+        PushUndo($"{player.Name}: {note} ({amount:+#;-#;0} TL)");
+
+        player.Balance += amount;
+        AddLog(GameActionType.BankTransaction, playerId,
+            $"{player.Name}: {note} ({amount:+#;-#;0} TL)", -1, amount);
+
+        NotifyStateChanged();
+        return OperationResult.Ok(BalanceMessage(player));
+    }
+
+    public OperationResult TransferMoney(int fromPlayerId, int toPlayerId, int amount, string? note = null)
+    {
+        var from = GetPlayer(fromPlayerId);
+        var to = GetPlayer(toPlayerId);
+
+        if (from is null || to is null)
+            return OperationResult.Fail("Oyuncular bulunamadı.");
+        if (from.Id == to.Id)
+            return OperationResult.Fail("Aynı oyuncuya transfer yapılamaz.");
+        if (amount <= 0)
+            return OperationResult.Fail("Tutar 0'dan büyük olmalı.");
+
+        PushUndo($"{from.Name} → {to.Name}: {amount} TL");
+        from.Balance -= amount;
+        to.Balance += amount;
+
+        string description = $"{from.Name} → {to.Name}: {amount:N0} TL transfer";
+        if (!string.IsNullOrWhiteSpace(note))
+            description += $" ({note.Trim()})";
+        AddLog(GameActionType.MoneyTransfer, from.Id, description, -1, -amount);
+
+        NotifyStateChanged();
+        string warning = from.Balance < 0 ? $" {from.Name} bakiyesi eksiye düştü." : "";
+        return OperationResult.Ok($"{description}.{warning}");
+    }
+
+    public OperationResult SetKodes(int playerId, bool isInKodes)
+    {
+        var player = GetPlayer(playerId);
+        if (player is null)
+            return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (player.IsInKodes == isInKodes)
+            return OperationResult.Fail(isInKodes ? "Oyuncu zaten Kodes'te." : "Oyuncu Kodes'te değil.");
+
+        PushUndo($"{player.Name}: {(isInKodes ? "Kodes'e gönderildi" : "Kodes'ten çıkarıldı")}");
+        player.IsInKodes = isInKodes;
+
+        if (isInKodes)
+            AddLog(GameActionType.KodesEntry, playerId, $"{player.Name} Kodes'e gönderildi.");
+        else
+            AddLog(GameActionType.KodesExit, playerId, $"{player.Name} Kodes'ten çıkarıldı.");
+
+        NotifyStateChanged();
+        return OperationResult.Ok(isInKodes ? $"{player.Name} Kodes'te." : $"{player.Name} Kodes'ten çıktı.");
+    }
+
+    public OperationResult PayKodesFine(int playerId)
+    {
+        var player = GetPlayer(playerId);
+        if (player is null)
+            return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (!player.IsInKodes)
+            return OperationResult.Fail("Oyuncu Kodes'te değil.");
+
+        PushUndo($"{player.Name}: Kodes çıkışı {GameData.KodesFine} TL");
+        player.Balance -= GameData.KodesFine;
+        player.IsInKodes = false;
+        AddLog(GameActionType.KodesFine, playerId,
+            $"{player.Name} {GameData.KodesFine} TL ödeyerek Kodes'ten çıktı.", -1, -GameData.KodesFine);
+
+        NotifyStateChanged();
+        return OperationResult.Ok(BalanceMessage(player));
+    }
+
+    public OperationResult GrantKodesExitCard(int playerId)
+    {
+        var player = GetPlayer(playerId);
+        if (player is null)
+            return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (!CanGrantKodesExitCard)
+            return OperationResult.Fail(
+                $"Oyuncularda toplam {GameData.KodesExitCardTotal} çıkış kartı var; masada verilecek kart kalmadı.");
+
+        PushUndo($"{player.Name}: Kodes çıkış kartı verildi");
+        player.KodesExitCardCount++;
+        string countNote = player.KodesExitCardCount > 1
+            ? $" ({player.KodesExitCardCount} çıkış kartı var.)"
+            : "";
+        AddLog(GameActionType.KodesExit, playerId,
+            $"{player.Name} Kodes'ten ücretsiz çıkış kartı aldı.{countNote}");
+
+        NotifyStateChanged();
+        return OperationResult.Ok($"{player.Name} çıkış kartını aldı.{countNote}");
+    }
+
+    public OperationResult UseKodesExitCard(int playerId)
+    {
+        var player = GetPlayer(playerId);
+        if (player is null)
+            return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (player.KodesExitCardCount == 0)
+            return OperationResult.Fail("Oyuncunun çıkış kartı yok.");
+        if (!player.IsInKodes)
+            return OperationResult.Fail("Oyuncu Kodes'te değil; çıkış kartı yalnızca Kodes'ten çıkmak için kullanılır.");
+
+        PushUndo($"{player.Name}: çıkış kartı kullanıldı");
+        player.KodesExitCardCount--;
+        player.IsInKodes = false;
+
+        string remaining = player.KodesExitCardCount > 0
+            ? $" ({player.KodesExitCardCount} çıkış kartı kaldı.)"
+            : "";
+        AddLog(GameActionType.KodesExit, playerId,
+            $"{player.Name} çıkış kartını kullanarak Kodes'ten çıktı.{remaining}");
+
+        NotifyStateChanged();
+        return OperationResult.Ok($"{player.Name} çıkış kartını kullanarak Kodes'ten çıktı.{remaining}");
+    }
+
+    public OperationResult SetBankrupt(int playerId, bool isBankrupt)
+    {
+        var player = GetPlayer(playerId);
+        if (player is null)
+            return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (player.IsBankrupt == isBankrupt)
+            return OperationResult.Fail(isBankrupt ? "Oyuncu zaten iflas işaretli." : "Oyuncu iflas işaretli değil.");
+
+        PushUndo($"{player.Name}: iflas işareti {(isBankrupt ? "eklendi" : "kaldırıldı")}");
+        player.IsBankrupt = isBankrupt;
+        AddLog(GameActionType.Bankruptcy, playerId,
+            isBankrupt ? $"{player.Name} iflas işaretlendi. Mülkleri korunuyor." : $"{player.Name} iflas işareti kaldırıldı.");
+
+        NotifyStateChanged();
+        return OperationResult.Ok(isBankrupt ? $"{player.Name} iflas işaretlendi." : $"{player.Name} iflas işareti kaldırıldı.");
+    }
+
+    #endregion
+
+    #region Emlak
+
+    public OperationResult AssignProperty(int propertyId, int? ownerId, bool chargePrice = false)
+    {
+        var property = GetProperty(propertyId);
+        if (property is null)
+            return OperationResult.Fail("Mülk bulunamadı.");
+        if (property.Type == PropertyType.OzelKare)
+            return OperationResult.Fail("Özel kareye sahiplik atanamaz.");
+
+        Player? newOwner = ownerId.HasValue ? GetPlayer(ownerId.Value) : null;
+        if (ownerId.HasValue && newOwner is null)
+            return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (newOwner is not null && newOwner.IsBankrupt)
+            return OperationResult.Fail("İflas işaretli oyuncuya mülk atanamaz.");
+        if (property.OwnerId == ownerId && !chargePrice)
+            return OperationResult.Fail("Sahiplik zaten aynı.");
+
+        bool releasing = ownerId is null;
+        string action = newOwner is null
+            ? $"{property.Name}: sahipsiz yapıldı"
+            : $"{property.Name} → {newOwner.Name}" + (chargePrice ? $" ({property.Price} TL düşüldü)" : "");
+        PushUndo(action);
+
+        if (property.OwnerId is int oldOwnerId)
+            GetPlayer(oldOwnerId)?.RemoveProperty(propertyId);
+
+        if (releasing)
+        {
+            property.Houses = 0;
+            property.IsMortgaged = false;
+        }
+
+        if (newOwner is not null)
+        {
+            if (chargePrice)
+                newOwner.Balance -= property.Price;
+            newOwner.AddProperty(propertyId);
+        }
+
+        property.OwnerId = ownerId;
+
+        if (releasing)
+        {
+            AddLog(GameActionType.PropertyRelease, -1, $"{property.Name} sahipsiz bırakıldı.");
+        }
+        else
+        {
+            string priceNote = chargePrice ? $" Bedel: {property.Price} TL." : "";
+            AddLog(GameActionType.PropertyAssign, newOwner!.Id,
+                $"{newOwner.Name} '{property.Name}' mülkünü devraldı.{priceNote}", propertyId,
+                chargePrice ? -property.Price : 0);
+        }
+
+        NotifyStateChanged();
+        string message = releasing
+            ? $"{property.Name} sahipsiz."
+            : $"{property.Name} → {newOwner!.Name}." + (newOwner.Balance < 0 ? " Bakiye eksiye düştü." : "");
+        return OperationResult.Ok(message);
+    }
+
+    public OperationResult BuildHouse(int propertyId, bool force = false)
+    {
+        var property = GetProperty(propertyId);
+        if (property is null || property.Type != PropertyType.Arsa)
+            return OperationResult.Fail("Bu kareye ev/konak kurulamaz.");
+
+        var owner = GetPlayer(property.OwnerId);
+        if (owner is null)
+            return OperationResult.Fail("Mülkün sahibi yok.");
+        if (property.IsMortgaged)
+            return OperationResult.Fail("İpotekli mülke ev/konak kurulamaz.");
+        if (property.Houses >= GameData.MaxBuildingLevel)
+            return OperationResult.Fail("Maksimum seviyeye ulaşıldı (4 ev + 1 konak).");
+        if (!OwnsFullColorSet(owner, property.Color))
+            return OperationResult.Fail("Renk grubunun tamamı aynı oyuncuda ve ipoteksiz olmalı.");
+        if (!CanBuildEvenly(property) && !force)
+            return OperationResult.Confirm($"Eşit inşa kuralı: '{property.Name}' için diğer mülklerde daha az ev var. Yine de kurulsun mu?");
+
+        PushUndo($"{property.Name}: {(property.Houses + 1 == GameData.MaxBuildingLevel ? "konak" : "ev")} kuruldu");
+        owner.Balance -= property.HouseCost;
+        property.Houses++;
+
+        string built = property.IsKonak ? "konak" : $"{property.Houses} ev";
+        AddLog(GameActionType.HousePurchase, owner.Id,
+            $"{owner.Name} '{property.Name}' için {built} kurdu. Maliyet: {property.HouseCost} TL.",
+            propertyId, -property.HouseCost);
+
+        NotifyStateChanged();
+        string warning = owner.Balance < 0 ? " Bakiye eksiye düştü." : "";
+        return OperationResult.Ok($"{property.Name}: {built}.{warning}");
+    }
+
+    public OperationResult SellHouse(int propertyId, bool force = false)
+    {
+        var property = GetProperty(propertyId);
+        if (property is null || property.Type != PropertyType.Arsa || property.Houses == 0)
+            return OperationResult.Fail("Satılacak ev/konak yok.");
+
+        var owner = GetPlayer(property.OwnerId);
+        if (owner is null)
+            return OperationResult.Fail("Mülkün sahibi yok.");
+        if (!CanSellEvenly(property) && !force)
+            return OperationResult.Confirm($"Eşit inşa kuralı: '{property.Name}' için diğer mülklerde daha çok ev var. Yine de satılsın mı?");
+
+        int refund = property.HouseCost * GameData.HouseSaleRefundPercent / 100;
+        PushUndo($"{property.Name}: ev/konak satıldı ({refund} TL)");
+        owner.Balance += refund;
+        property.Houses--;
+
+        AddLog(GameActionType.HouseSale, owner.Id,
+            $"{owner.Name} '{property.Name}' için ev/konak sattı. İade: {refund} TL.",
+            propertyId, refund);
+
+        NotifyStateChanged();
+        return OperationResult.Ok($"{property.Name}: iade {refund} TL.");
+    }
+
+    public OperationResult MortgageProperty(int propertyId)
+    {
+        var property = GetProperty(propertyId);
+        var owner = GetPlayer(property?.OwnerId);
+        if (property is null || owner is null)
+            return OperationResult.Fail("Mülkün sahibi yok.");
+        if (property.IsMortgaged)
+            return OperationResult.Fail("Mülk zaten ipotekli.");
+        if (GroupHasHouses(property))
+            return OperationResult.Fail("Renk grubunda ev/konak varken ipotek edilemez.");
+
+        int value = property.MortgageValue;
+        PushUndo($"{property.Name}: ipotek ({value} TL)");
+        property.IsMortgaged = true;
+        owner.Balance += value;
+        AddLog(GameActionType.Mortgage, owner.Id,
+            $"{owner.Name} '{property.Name}' mülkünü ipotek etti. Alınan: {value} TL.", propertyId, value);
+
+        NotifyStateChanged();
+        return OperationResult.Ok($"{property.Name} ipotek edildi: +{value} TL.");
+    }
+
+    public OperationResult UnmortgageProperty(int propertyId)
+    {
+        var property = GetProperty(propertyId);
+        var owner = GetPlayer(property?.OwnerId);
+        if (property is null || owner is null)
+            return OperationResult.Fail("Mülkün sahibi yok.");
+        if (!property.IsMortgaged)
+            return OperationResult.Fail("Mülk ipotekli değil.");
+
+        int cost = property.UnmortgageCost;
+        PushUndo($"{property.Name}: ipotek kaldırıldı ({cost} TL)");
+        owner.Balance -= cost;
+        property.IsMortgaged = false;
+        AddLog(GameActionType.Unmortgage, owner.Id,
+            $"{owner.Name} '{property.Name}' ipoteğini kaldırdı. Maliyet: {cost} TL (+%{GameData.UnmortgageFeePercent} işlem ücreti dahil).",
+            propertyId, -cost);
+
+        NotifyStateChanged();
+        string warning = owner.Balance < 0 ? " Bakiye eksiye düştü." : "";
+        return OperationResult.Ok($"{property.Name} ipoteği kaldırıldı: -{cost} TL.{warning}");
+    }
+
+    public OperationResult SellPropertyToKamuFonu(int propertyId)
+    {
+        var property = GetProperty(propertyId);
+        var owner = GetPlayer(property?.OwnerId);
+        if (property is null || owner is null)
+            return OperationResult.Fail("Mülkün sahibi yok.");
+        if (property.IsMortgaged)
+            return OperationResult.Fail("İpotekli mülk Kamu Fonu'na satılamaz.");
+        if (property.Houses > 0)
+            return OperationResult.Fail("Önce ev/konak satılmalı.");
+
+        int saleValue = property.KamuFonuSaleValue;
+        PushUndo($"{property.Name}: Kamu Fonu'na satıldı ({saleValue} TL)");
+        owner.Balance += saleValue;
+        owner.RemoveProperty(propertyId);
+        property.OwnerId = null;
+        AddLog(GameActionType.KamuFonuSale, owner.Id,
+            $"{owner.Name} '{property.Name}' mülkünü Kamu Fonu'na sattı. Alınan: {saleValue} TL (%{GameData.KamuFonuSalePercent}).",
+            propertyId, saleValue);
+
+        NotifyStateChanged();
+        return OperationResult.Ok($"{property.Name} Kamu Fonu'na satıldı: +{saleValue} TL.");
+    }
+
+    #endregion
+
+    #region Kira
+
+    public RentQuote CalculateRent(int propertyId, int diceSum, RentModifier modifier = RentModifier.Normal)
+    {
+        var property = GetProperty(propertyId);
+        if (property is null)
+            return new RentQuote(0, "Mülk bulunamadı.");
+
+        var owner = GetPlayer(property.OwnerId);
+        if (owner is null)
+            return new RentQuote(0, "Mülk sahipsiz; kira alınmaz.");
+        if (property.IsMortgaged)
+            return new RentQuote(0, "Mülk ipotekli; kira alınmaz.");
+
+        return property.Type switch
+        {
+            PropertyType.Arsa => CalculatePropertyRent(property, owner),
+            PropertyType.UgrakNoktasi => CalculateRailroadRent(property, owner, modifier),
+            PropertyType.KamuHizmetti => CalculateUtilityRent(property, owner, diceSum, modifier),
+            _ => new RentQuote(0, "Bu karede kira yok.")
+        };
+    }
+
+    private RentQuote CalculatePropertyRent(Property property, Player owner)
+    {
+        if (property.Houses > 0)
+        {
+            int amount = property.Houses switch
+            {
+                1 => property.Rent1House,
+                2 => property.Rent2Houses,
+                3 => property.Rent3Houses,
+                4 => property.Rent4Houses,
+                _ => property.RentHotel
+            };
+            string label = property.IsKonak ? "konak" : $"{property.Houses} ev";
+            return new RentQuote(amount, $"{property.Name} — {label} kirası: {amount:N0} TL");
+        }
+
+        // Resmî kural: renk setinin tamamı aynı oyuncudaysa boş arsalar iki kat kira getirir.
+        // Setin bir üyesinin ipotekli olması bu hakkı kaldırmaz; ipotekli mülkün kendisi ise
+        // zaten kira getirmez (CalculateRent'te engellenir). İnşa hakkı ayrıca ipoteksizlik ister.
+        if (OwnsFullColorSetForRent(owner, property.Color))
+        {
+            return new RentQuote(property.FullSetRent,
+                $"{property.Name} — boş arsa, tam renk seti (iki kat): {property.FullSetRent:N0} TL");
+        }
+
+        return new RentQuote(property.BaseRent,
+            $"{property.Name} — boş arsa kirası: {property.BaseRent:N0} TL");
+    }
+
+    private RentQuote CalculateRailroadRent(Property property, Player owner, RentModifier modifier)
+    {
+        int ownedCount = OwnedRailroadCount(owner.Id);
+        int baseAmount = ownedCount switch
+        {
+            1 => property.RailroadRent1,
+            2 => property.RailroadRent2,
+            3 => property.RailroadRent3,
+            _ => property.RailroadRent4
+        };
+
+        if (modifier == RentModifier.NasipUgrakNoktasi)
+        {
+            int boosted = (int)Math.Ceiling(baseAmount * GameData.UgrakNoktasiCardRentPercent / 100.0);
+            return new RentQuote(boosted,
+                $"{property.Name} — {ownedCount} Uğrak Noktası, Nasip 1.5 kat: {boosted:N0} TL");
+        }
+
+        return new RentQuote(baseAmount,
+            $"{property.Name} — {ownedCount} Uğrak Noktası: {baseAmount:N0} TL");
+    }
+
+    private RentQuote CalculateUtilityRent(Property property, Player owner, int diceSum, RentModifier modifier)
+    {
+        if (diceSum <= 0)
+            return new RentQuote(0, "Kamu Hizmeti kirası için zar toplamı girilmeli.");
+
+        if (modifier == RentModifier.NasipKamuHizmeti)
+        {
+            int boosted = diceSum * GameData.UtilityCardRentMultiplier;
+            return new RentQuote(boosted,
+                $"{property.Name} — Nasip: zar toplamı {diceSum} × {GameData.UtilityCardRentMultiplier} = {boosted:N0} TL");
+        }
+
+        int ownedCount = OwnedUtilityCount(owner.Id);
+        int multiplier = ownedCount >= 2 ? property.UtilityMultiplier2 : property.UtilityMultiplier1;
+        int amount = diceSum * multiplier;
+        return new RentQuote(amount,
+            $"{property.Name} — {ownedCount} Kamu Hizmeti, zar {diceSum} × {multiplier} = {amount:N0} TL");
+    }
+
+    public OperationResult PayRent(int payerId, int propertyId, int amount, string? explanation = null)
+    {
+        var payer = GetPlayer(payerId);
+        var property = GetProperty(propertyId);
+        if (payer is null || property is null)
+            return OperationResult.Fail("Oyuncu veya mülk bulunamadı.");
+
+        var owner = GetPlayer(property.OwnerId);
+        if (owner is null)
+            return OperationResult.Fail("Mülk sahipsiz; kira alınmaz.");
+        if (owner.Id == payer.Id)
+            return OperationResult.Fail("Sahip kendi mülkünün kirasını ödemez.");
+        if (amount <= 0)
+            return OperationResult.Fail("Kira tutarı 0'dan büyük olmalı.");
+
+        PushUndo($"{payer.Name} → {owner.Name}: {amount} TL kira ({property.Name})");
+        payer.Balance -= amount;
+        owner.Balance += amount;
+
+        string description = $"{payer.Name} '{property.Name}' için {owner.Name}'e {amount:N0} TL kira ödedi.";
+        if (!string.IsNullOrWhiteSpace(explanation))
+            description += $" ({explanation})";
+        AddLog(GameActionType.RentPayment, payer.Id, description, propertyId, -amount);
+
+        NotifyStateChanged();
+        string warning = payer.Balance < 0 ? " Bakiye eksiye düştü." : "";
+        return OperationResult.Ok($"Kira ödendi: {amount:N0} TL.{warning}");
+    }
+
+    #endregion
+
+    #region Kartlar
+
+    /// <summary>Destede kalan (henüz çekilmemiş) kart sayısı.</summary>
+    public int DeckRemaining(CardType type) =>
+        type == CardType.Nasip ? State.NasipDeck.Count : State.KamuFonuDeck.Count;
+
+    /// <summary>Bir destenin tam boyutu (tek doğruluk kaynağı: GameData).</summary>
+    public static int DeckSize(CardType type) =>
+        type == CardType.Nasip ? GameData.NasipCards.Length : GameData.KamuFonuCards.Length;
+
+    /// <summary>
+    /// Deste karışık sıralıdır; destenin en üstündeki kart çekilir ve desteden düşer.
+    /// Deste tükendiğinde tüm kartlar karıştırılıp yeniden konur (16 çekilişte bir yenileme).
+    /// </summary>
+    public Card? DrawCard(CardType type)
+    {
+        var deck = type == CardType.Nasip ? State.NasipDeck : State.KamuFonuDeck;
+        var source = type == CardType.Nasip ? GameData.NasipCards : GameData.KamuFonuCards;
+
+        if (deck.Count == 0)
+            deck.AddRange(CreateShuffledDeck(source));
+
+        if (deck.Count == 0)
+            return null;
+
+        // Anlık görüntü, kart desteden düşmeden önce alınmalı; yoksa geri alınan
+        // çekiliş desteyi geri getirmez.
+        var card = deck[0];
+        PushUndo($"{DeckName(type)} çekildi: {card.Title}");
+        deck.RemoveAt(0);
+        AddLog(GameActionType.CardDrawn, -1, $"{DeckName(type)} kartı çekildi: {card.Title}");
+        NotifyStateChanged();
+        return card;
+    }
+
+    /// <summary>
+    /// Kartın seçilen oyuncuya etkisini uygulamadan önce hesaplar.
+    /// Para tutarı ev/konak ve oyuncu sayısına bağlı olduğu için tek kaynak burasıdır.
+    /// </summary>
+    public CardPreview PreviewCard(Card card, int playerId)
+    {
+        var player = GetPlayer(playerId);
+        if (player is null)
+            return new CardPreview(CardEffect.TableOnly, 0, "Önce uygulanacak oyuncuyu seçin.");
+
+        switch (card.ActionType)
+        {
+            case CardActionType.GoToStart:
+                return new CardPreview(CardEffect.Money, card.MoneyAmount,
+                    $"Başlangıç karesine ilerler; Kamu Fonu'ndan +{card.MoneyAmount:N0} TL alır.", true);
+
+            case CardActionType.ReceiveMoney:
+                return new CardPreview(CardEffect.Money, card.MoneyAmount,
+                    $"Kamu Fonu'ndan +{card.MoneyAmount:N0} TL alır.");
+
+            case CardActionType.PayMoney:
+                return new CardPreview(CardEffect.Money, -card.MoneyAmount,
+                    $"Kamu Fonu'na {card.MoneyAmount:N0} TL öder.");
+
+            case CardActionType.PayPerHouse:
+                int repair = CalculateRepairCost(player, card);
+                return new CardPreview(CardEffect.Money, -repair, RepairExplanation(player, card, repair));
+
+            case CardActionType.PayEachPlayer:
+                int others = OtherPlayers(player).Count;
+                int totalPaid = others * card.MoneyAmount;
+                return new CardPreview(CardEffect.Money, -totalPaid,
+                    $"Diğer her oyuncuya {card.MoneyAmount:N0} TL öder ({others} × {card.MoneyAmount} = {totalPaid:N0} TL).");
+
+            case CardActionType.ReceiveFromEach:
+                int givers = OtherPlayers(player).Count;
+                int totalReceived = givers * card.MoneyAmount;
+                return new CardPreview(CardEffect.Money, totalReceived,
+                    $"Diğer her oyuncudan {card.MoneyAmount:N0} TL alır ({givers} × {card.MoneyAmount} = {totalReceived:N0} TL).");
+
+            case CardActionType.GoToKodes:
+                return new CardPreview(CardEffect.Kodes, 0,
+                    "Doğrudan Kodes'e gider; 'Kodes'te' olarak işaretlenir.", true);
+
+            case CardActionType.KodesExitCard:
+                if (!CanGrantKodesExitCard)
+                    return new CardPreview(CardEffect.TableOnly, 0,
+                        $"Oyundaki {GameData.KodesExitCardTotal} çıkış kartının hepsi oyuncularda; " +
+                        "bu kartın masada karşılığı yok, uygulamada işlem gerekmez.");
+                return new CardPreview(CardEffect.ExitCard, 0,
+                    player.KodesExitCardCount == 0
+                        ? "Kodes'ten ücretsiz çıkış kartı envantere eklenir."
+                        : $"Oyuncunun zaten {player.KodesExitCardCount} çıkış kartı var; yeni kart envantere eklenir " +
+                          $"(toplam {player.KodesExitCardCount + 1}).");
+
+            case CardActionType.GoToNearestUgrakNoktasi:
+                return new CardPreview(CardEffect.TableOnly, 0, card.Description, true, RentModifier.NasipUgrakNoktasi);
+
+            case CardActionType.GoToNearestKamuHizmeti:
+                return new CardPreview(CardEffect.TableOnly, 0, card.Description, true, RentModifier.NasipKamuHizmeti);
+
+            default: // GoToProperty, GoBack3Spaces: yalnızca hareket
+                return new CardPreview(CardEffect.TableOnly, 0, card.Description, true);
+        }
+    }
+
+    public OperationResult ApplyCard(Card card, int playerId)
+    {
+        var player = GetPlayer(playerId);
+        if (player is null)
+            return OperationResult.Fail("Oyuncu bulunamadı.");
+
+        var preview = PreviewCard(card, playerId);
+        if (!preview.AppliesInApp)
+            return OperationResult.Ok($"{card.Title}: {preview.Explanation} Uygulamada işlem gerekmez.");
+
+        PushUndo($"{player.Name}: {DeckName(card.Type)} — {card.Title}");
+        bool someoneNegative = false;
+
+        switch (card.ActionType)
+        {
+            case CardActionType.PayEachPlayer:
+                foreach (var other in OtherPlayers(player))
+                {
+                    player.Balance -= card.MoneyAmount;
+                    other.Balance += card.MoneyAmount;
+                }
+                break;
+
+            case CardActionType.ReceiveFromEach:
+                foreach (var other in OtherPlayers(player))
+                {
+                    other.Balance -= card.MoneyAmount;
+                    player.Balance += card.MoneyAmount;
+                    if (other.Balance < 0)
+                        someoneNegative = true;
+                }
+                break;
+
+            case CardActionType.GoToKodes:
+                player.IsInKodes = true;
+                break;
+
+            case CardActionType.KodesExitCard:
+                // Masada toplam 2 kart var; ikisi de oyunculardaysa fazlası dağıtılmaz
+                // (PreviewCard bu durumda TableOnly döner, buraya normalde gelinmez).
+                if (CanGrantKodesExitCard)
+                    player.KodesExitCardCount++;
+                break;
+
+            default: // Money etkili kartlar: GoToStart, ReceiveMoney, PayMoney, PayPerHouse
+                player.Balance += preview.Amount;
+                break;
+        }
+
+        string detail = $"{player.Name} '{card.Title}' — {preview.Explanation}";
+        var actionType = card.ActionType == CardActionType.GoToKodes
+            ? GameActionType.KodesEntry
+            : GameActionType.CardApplied;
+        AddLog(actionType, player.Id, detail, -1, preview.Amount);
+
+        NotifyStateChanged();
+
+        string warning = "";
+        if (someoneNegative)
+            warning = " Bazı oyuncuların bakiyesi eksiye düştü.";
+        if (player.Balance < 0)
+            warning += " Bakiye eksiye düştü; iflas işaretlemek bankacının kararı.";
+        return OperationResult.Ok(detail + warning);
+    }
+
+    private List<Player> OtherPlayers(Player player) =>
+        State.Players.Where(p => p.Id != player.Id && !p.IsBankrupt).ToList();
+
+    private (int Houses, int Konak) CountStructures(Player player)
+    {
+        int houses = 0, konak = 0;
+        foreach (int propertyId in player.OwnedPropertyIds)
+        {
+            var property = GetProperty(propertyId);
+            if (property is null || property.Type != PropertyType.Arsa)
+                continue;
+
+            if (property.IsKonak)
+                konak++;
+            else
+                houses += property.Houses;
+        }
+        return (houses, konak);
+    }
+
+    private int CalculateRepairCost(Player player, Card card)
+    {
+        var (houses, konak) = CountStructures(player);
+        return houses * card.HouseCost + konak * card.HotelCost;
+    }
+
+    private string RepairExplanation(Player player, Card card, int total)
+    {
+        var (houses, konak) = CountStructures(player);
+        string detail = $"Tadilat masrafı: {houses} ev × {card.HouseCost}";
+        if (konak > 0)
+            detail += $" + {konak} konak × {card.HotelCost}";
+        return $"{detail} = {total:N0} TL öder.";
+    }
+
+    public static string DeckName(CardType type) =>
+        type == CardType.Nasip ? "Nasip" : "Kamu Fonu";
+
+    #endregion
+
+    #region Geri Alma
+
+    public OperationResult UndoLast()
+    {
+        if (_undoStack.Count == 0)
+            return OperationResult.Fail("Geri alınacak işlem yok.");
+
+        var snapshot = _undoStack[^1];
+        _undoStack.RemoveAt(_undoStack.Count - 1);
+
+        var restored = GameSerializer.FromJson(snapshot.StateJson);
+        if (restored is null)
+            return OperationResult.Fail("Geri alma kaydı okunamadı.");
+
+        // Günlük geri alma ile silinmez; bankacının kaydı eksiksiz kalır ve
+        // "geri alındı" satırı altına eklenir. Bu yüzden canlı günlük korunur.
+        var log = State.GameLog;
+        State = restored;
+        State.GameLog = log;
+
+        RebuildOwnedProperties();
+        AddLog(GameActionType.Undo, -1, $"Geri alındı: {snapshot.Description}");
+
+        NotifyStateChanged();
+
+        // Bekleyen kart paneli gibi UI durumları, geri alınan işlemin ne olduğunu
+        // bilmek zorunda; açıklama olayla birlikte yayınlanır.
+        Undone?.Invoke(snapshot.Description);
+        return OperationResult.Ok($"Geri alındı: {snapshot.Description}");
+    }
+
+    private void PushUndo(string description)
+    {
+        LastUndoDescription = description;
+        _undoStack.Add(new UndoSnapshot(description, GameSerializer.ToJson(State)));
+        while (_undoStack.Count > MaxUndoSteps)
+            _undoStack.RemoveAt(0);
+    }
+
+    #endregion
+
+    #region Yardımcılar
+
+    public Player? GetPlayer(int? playerId) =>
+        playerId is null ? null : State.Players.FirstOrDefault(p => p.Id == playerId.Value);
+
+    public Property? GetProperty(int? id) =>
+        id is null ? null : State.Properties.FirstOrDefault(p => p.Id == id.Value);
+
+    public List<Property> GetPlayerProperties(int playerId) =>
+        State.Properties.Where(p => p.OwnerId == playerId).ToList();
+
+    public List<Property> GetPropertiesByColor(PropertyColor color)
+    {
+        if (!GameData.ColorGroups.TryGetValue(color, out var ids))
+            return new List<Property>();
+
+        return ids.Select(id => GetProperty(id))
+            .Where(p => p is not null)
+            .Cast<Property>()
+            .ToList();
+    }
+
+    public bool OwnsFullColorSet(Player? player, PropertyColor color)
+    {
+        if (player is null || !GameData.ColorGroups.TryGetValue(color, out var groupIds))
+            return false;
+
+        return groupIds.All(id =>
+        {
+            var property = GetProperty(id);
+            return property is not null && property.OwnerId == player.Id && !property.IsMortgaged;
+        });
+    }
+
+    /// <summary>
+    /// Renk grubunun tamamı oyuncuda mı — ipotek durumundan bağımsız. Kira için kullanılır:
+    /// resmî kuralda set tamamsa bir üye ipotekli olsa da diğer boş arsalar iki kat kira getirir;
+    /// ipotekli mülkün kendisi kira getirmez (CalculateRent'te engellenir).
+    /// İnşa hakkı için <see cref="OwnsFullColorSet"/> ayrıca ipoteksiz olmayı gerektirir.
+    /// </summary>
+    public bool OwnsFullColorSetForRent(Player? player, PropertyColor color)
+    {
+        if (player is null || !GameData.ColorGroups.TryGetValue(color, out var groupIds))
+            return false;
+
+        return groupIds.All(id => GetProperty(id)?.OwnerId == player.Id);
+    }
+
+    public bool CanBuildEvenly(Property property)
+    {
+        if (!GameData.ColorGroups.TryGetValue(property.Color, out var groupIds))
+            return false;
+
+        int minHouses = groupIds.Min(id => GetProperty(id)?.Houses ?? 0);
+        return property.Houses <= minHouses;
+    }
+
+    public bool CanSellEvenly(Property property)
+    {
+        if (!GameData.ColorGroups.TryGetValue(property.Color, out var groupIds))
+            return false;
+
+        int maxHouses = groupIds.Max(id => GetProperty(id)?.Houses ?? 0);
+        return property.Houses >= maxHouses;
+    }
+
+    public bool GroupHasHouses(Property property)
+    {
+        if (property.Type != PropertyType.Arsa || !GameData.ColorGroups.TryGetValue(property.Color, out var groupIds))
+            return false;
+
+        return groupIds.Any(id => (GetProperty(id)?.Houses ?? 0) > 0);
+    }
+
+    private int OwnedRailroadCount(int playerId) =>
+        GameData.RailroadIds.Count(id =>
+        {
+            var property = GetProperty(id);
+            return property is not null && property.OwnerId == playerId && !property.IsMortgaged;
+        });
+
+    private int OwnedUtilityCount(int playerId) =>
+        GameData.UtilityIds.Count(id =>
+        {
+            var property = GetProperty(id);
+            return property is not null && property.OwnerId == playerId && !property.IsMortgaged;
+        });
+
+    private void RebuildOwnedProperties()
+    {
+        foreach (var player in State.Players)
+            player.OwnedPropertyIds.Clear();
+
+        foreach (var property in State.Properties)
+        {
+            if (property.OwnerId is int ownerId)
+                GetPlayer(ownerId)?.AddProperty(property.Id);
+        }
+    }
+
+    private void RecalculateLogCounter() =>
+        _logEntryIdCounter = State.GameLog.Count > 0 ? State.GameLog.Max(l => l.Id) + 1 : 1;
+
+    private string BalanceMessage(Player player) =>
+        player.Balance < 0
+            ? $"{player.Name} bakiyesi eksiye düştü ({player.Balance:N0} TL). İflas işaretlemek bankacının kararı."
+            : $"{player.Name} bakiyesi: {player.Balance:N0} TL.";
+
+    private void AddLog(GameActionType actionType, int playerId, string description, int propertyId = -1, int amount = 0)
+    {
+        var player = GetPlayer(playerId);
+        State.GameLog.Add(new GameLogEntry
+        {
+            Id = _logEntryIdCounter++,
+            Timestamp = DateTime.Now,
+            PlayerId = playerId,
+            PlayerName = player?.Name ?? "Sistem",
+            ActionType = actionType,
+            Description = description,
+            Amount = amount,
+            PropertyId = propertyId
+        });
+    }
+
+    private void NotifyStateChanged() => StateChanged?.Invoke();
+
+    #endregion
+
+    #region Kurulum
+
+    private GameState CreateNewState() => new()
+    {
+        Properties = GameData.BoardProperties.Select(CloneProperty).ToList(),
+        NasipDeck = CreateShuffledDeck(GameData.NasipCards),
+        KamuFonuDeck = CreateShuffledDeck(GameData.KamuFonuCards)
+    };
+
+    private static Property CloneProperty(Property source) => new()
+    {
+        Id = source.Id,
+        Name = source.Name,
+        Type = source.Type,
+        Color = source.Color,
+        ColorHex = source.ColorHex,
+        Price = source.Price,
+        BaseRent = source.BaseRent,
+        FullSetRent = source.FullSetRent,
+        Rent1House = source.Rent1House,
+        Rent2Houses = source.Rent2Houses,
+        Rent3Houses = source.Rent3Houses,
+        Rent4Houses = source.Rent4Houses,
+        RentHotel = source.RentHotel,
+        HouseCost = source.HouseCost,
+        RailroadRent1 = source.RailroadRent1,
+        RailroadRent2 = source.RailroadRent2,
+        RailroadRent3 = source.RailroadRent3,
+        RailroadRent4 = source.RailroadRent4,
+        UtilityMultiplier1 = source.UtilityMultiplier1,
+        UtilityMultiplier2 = source.UtilityMultiplier2
+    };
+
+    private List<Card> CreateShuffledDeck(Card[] sourceCards)
+    {
+        var cards = sourceCards.Select(c => new Card
+        {
+            Id = c.Id,
+            Type = c.Type,
+            Title = c.Title,
+            Description = c.Description,
+            ActionType = c.ActionType,
+            TargetPosition = c.TargetPosition,
+            MoneyAmount = c.MoneyAmount,
+            HouseCost = c.HouseCost,
+            HotelCost = c.HotelCost
+        }).ToList();
+
+        for (int i = cards.Count - 1; i > 0; i--)
+        {
+            int j = _random.Next(i + 1);
+            (cards[i], cards[j]) = (cards[j], cards[i]);
+        }
+        return cards;
+    }
+
+    #endregion
+}

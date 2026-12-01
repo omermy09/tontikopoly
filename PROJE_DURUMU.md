@@ -1,0 +1,352 @@
+# Tontikopoly — Proje Durumu
+
+> Bu dosya oturumlar arası devamlılık içindir. Her yeni oturumun **ilk işi** bu dosyayı okumaktır. Her önemli işlemden sonra güncellenir.
+
+**Son güncelleme:** 2026-12-01
+**Aşama:** **1–7 bitti.** 7. aşamanın son maddesi (yeni oturumda "önceki fotoğrafları koru / yenile" akışı) tamamlandı ve doğrulandı. Altı headless Edge koşusunda **132/132** (Kartlar+Günlük 19, Geçmiş 31, IndexedDB kalıcılığı 9, fotoğraf + depolama uyarısı 24, kalıcılık + yedek hatırlatıcısı 18, fotoğraf koru/yenile 31), `dotnet build` 0 hata/0 uyarı. Fotoğraf akışı ilk kez gerçek dosyayla test edildi: **yüklenen fotoğraf ekrana yansımıyordu** (düzeltildi) ve **telefon kamerasından gelen 2–5 MB fotoğraflar 300 KB sınırı yüzünden hiç kabul edilmiyordu** (artık otomatik küçültülüyor). Ayrıca depolama yazması başarısız olduğunda artık görünür uyarı var.
+
+### İnceleme düzeltmeleri (2026-12-01)
+
+Dış incelemede işaretlenen konular ve tarama sırasında bulunan ek hatalar kapatıldı. `dotnet build` 0 hata / 0 uyarı.
+
+- **Geri alınan kart çekilişi panelde kalıyordu (Web):** `GameSession`, durum değiştiğinde bekleyen kartın desteye dönüp dönmediğini kontrol eder ve döndüyse paneli kapatır. Buna ek olarak **uygulanan bir kartın geri alınması** durumu da bağlandı: `GameEngine.Undone` olayı geri alınan işlemin açıklamasını yayınlar, `GameSession.RememberAppliedCard` ile eşleşen kart yeniden `PendingCard` olur ve panel aynı kartla geri açılır (kart kaybolmaz).
+- **Tam set kirası (Core):** ürün kararı olan "ipotekli üyede 1.5 kat" kaldırıldı. Resmî kural uygulanıyor: set tamamsa bir üye ipotekli olsa da **diğer boş arsalar iki kat** (`FullSetRent`) kira getirir; **ipotekli mülkün kendisi kira getirmez**. İnşa hakkı eskisi gibi ipoteksiz şartına bağlı (`OwnsFullColorSet`). `GameData.MortgagedFullSetRentPercent` silindi.
+- **İsim değişikliği günlüğü:** `GameActionType.PlayerRenamed` türü, "Oyuncu" etiketi ve "Oyuncu adı 'X' → 'Y' olarak güncellendi." metni doğrulandı; motor testiyle kilitlendi (Bakiye türü kullanılmıyor).
+- **Kodes çıkış kartı adedi (Core + Web):** `KodesExitCardCount` tek doğruluk kaynağı. Masadaki toplam kart sayısı `GameData.KodesExitCardTotal` (2) ile sınırlı; iki kart da oyunculardaysa üçüncü kart "masada karşılığı yok" bilgisiyle uygulanmaz, elle verme düğmesi kalkar. Kart **yalnızca Kodes'teyken** kullanılabilir. "Çıkış Kartı Ver" düğmesi, oyuncunun kartı olsa da masada kart kaldığı sürece görünür (ikinci kart verilebilir).
+- **Ek - açık kart varken yeni çekim:** Uygulanmamış (veya uygulaması geri alınmış) kart panelde dururken deste kilitlenir; aksi hâlde ikinci çekim önceki çekilmiş kartı sessizce kaybettiriyordu.
+- **Doğrulama:** repo dışındaki geçici konsol projesiyle **31/31** motor kontrolü (tam set + ipotek kirası, inşa şartı, çıkış kartı tavanı ve Kodes şartı, isim günlüğü, geri alma olayı/destede dönüş, Uğrak/Kamu Hizmeti regresyonu). Tarayıcıda uçtan uca: çek → uygula → geri al → panel aynı kartla geri gelir (deste 15/16); çekilişi geri al → panel kapanır (deste 16/16); iki kart da dağıtılınca "Ver" her iki oyuncudan kalkar; "Kullan" yalnızca Kodes'te görünür ve sayacı düşürür.
+
+### Bağımsız inceleme + uçtan uca doğrulama (2026-12-01, ikinci oturum)
+
+Paralel çalışan ikinci bir oturumda yapılan tarama ve doğrulama. Çekirdek özellik dosyalarına (GameEngine, GameData, GameSession, Player, Enums, PlayersTab, KartlarTab, GameScreen, LogList) dokunulmadı; yalnızca aşağıdaki tek düzeltme yapıldı. `dotnet build` 0 hata / 0 uyarı.
+
+- **Düzeltme — her açılışta 404:** `index.html` içindeki `TontikMonopoly.Web.styles.css` bağlantısı, projede hiç `.razor.css` (scoped CSS) olmadığı için tarayıcı konsoluna her yüklemede 404 düşürüyordu. Boş bağlantı kaldırıldı; konsol/ağ artık hatasız.
+- **Terminoloji taraması:** kaynakta `faiz/interest/kasa/chance/luck/dollar/USD/hapis/jail` geçmiyor; tek eşleşme CSS'teki "sans-serif". Terim tablosuna uygun.
+- **Yapı:** 2 proje (Core + Web), 40 kaynak dosya; eski WPF/TypeScript/ASP.NET API kalıntısı yok. bin/obj dışında gereksiz dosya yok.
+- **Uçtan uca (headless tarayıcı; önce izole kopyada, sonra gerçek depoda):** 3 oyuncu kurulumu → oturum → mülk devri → ipotek (+30 TL, kaldırma 33 TL) → tam set olmadan inşa engeli ("Renk grubunun tamamı…") → kira hesapla/öde → Nasip çek (hareket kartı yalnızca bilgi) → "Doğrudan Kodes'e Gir" uygula → geri al: Kodes kalkar ve **kart paneli aynı kartla geri gelir (deste 14/16)** → çekilişi geri al: panel kapanır (deste 15/16) → "Oturumu Bitir" + kazanan → anı kaydı (rozetler 3 oyuncu / 9 işlem / 1 sahipli) → yeni oturum → sayfa yenile: oturum, bakiyeler ve anı korunuyor. 375 px mobilde yatay taşma yok; konsolda hata yok.
+- **Açık küçük not (değiştirilmedi):** `Home` yedek şeridi `History.Changed`'i dinlemiyor; Geçmiş'te içe aktarma/silme şeridin "içerik var" durumunu hemen tazelemez (bir sonraki oyun durumu değişiminde düzelir). Abone eklemek, "anı indirildikten sonra yeni oturum başlarken şerit yine görünür" davranışını bozduğu için bilinçli olarak geri alındı; istenirse ayrı ele alınmalı.
+- **Hâlâ eksik (belgede açık maddeler):** depoda kalıcı otomatik test yok, `git` deposu yok, PWA manifest/service worker yok, anılarda fotoğraf tek kopya optimizasyonu ve File System Access API ertelenmiş durumda.
+
+## 1. Proje Nedir (kesinleşen tanım)
+
+Tontikopoly bir **dijital bankacı + emlak defteri + kart çektirici**dir. Oyunun tamamını simüle etmez ve oyun kaydı tutmaz.
+
+- Tahta, piyon, zar, hareket, sıra ve tur **masada** yapılır; uygulama bunları takip etmez.
+- Uygulama yalnızca ihtiyaç anında kullanılır:
+  - Para ekleme/düşme, bakiye takibi
+  - Mülk sahipliği, ev/konak, ipotek, Kamu Fonu'na satış
+  - Kira hesaplama ve tahsilatı
+  - Kodes durumu ve 50 TL / çıkış kartı
+  - Nasip ve Kamu Fonu kartı çektirme
+  - İşlem günlüğü
+- Cari durum (bakiyeler, sahiplik, ipotek, ev sayısı, Kodes bayrağı, günlük) tarayıcıda saklanır; oyunun tamamı yeniden oynatılamaz.
+- Oyuncu ekleme/çıkarma ikincil ihtiyaç; isim ve fotoğraf düzenlenebilir olmalı.
+- Online oda, sunucu, veritabanı, çok oyunculu senkronizasyon yok.
+
+## 2. Kesinleşen Ürün Kararları (2026-11-29)
+
+1. **Konum, sıra, tur ve zar arayüzden kalkacak.** Uygulama zar atmaz, oyuncu taşımaz, sıra takip etmez. Zar yalnızca Kamu Hizmeti kirası için "zar toplamı" olarak elle girilir.
+2. **Kira:** Hesapla → tutarı göster → **"Öde" onayı** → ödeyen ve sahip bakiyelerine işle. Otomatik tahsilat yok.
+3. **Kart:** Çek → kartı göster → para/Kodes/çıkış kartı gibi sonucu **"Uygula" butonuyla bankacı uygular**. Hareket gerektiren kartlar yalnızca bilgi olarak gösterilir (masada oynanır). Otomatik para hareketi yok.
+4. **Geri al:** Son **2 işlem** geri alınabilir (her işlem öncesi oturum anlık görüntüsü).
+5. **Kodes:** Yalnızca durum bayrağı ("Kodes'te" / değil). Tur veya deneme sayacı yok. Bankacı masada 3 tur / 3 çift zar kuralını kendi takip eder. Uygulama: Kodes'e gönder, 50 TL ödet, çıkış kartı ver/kullan.
+6. **İflas otomatik değil.** Bakiye eksiye düşünce yalnızca uyarı; iflas işaretleme bankacının kararı. Mülkler otomatik devredilmez veya silinmez.
+7. **Fotoğraflar her oturuma özeldir.** Her oyuncu için **"Kamerayla çek"** ve **"Galeriden seç"** seçenekleri sunulur; varsayılan olarak her oturumda yeni fotoğraf alınır. Yeni oturumda istenirse önceki fotoğrafları koruma seçeneği de bulunur. Fotoğraflar o oturumun anısıdır ve geçmiş kaydında ayrıca saklanır.
+8. **Kart destesi:** Fiziksel Nasip/Kamu Fonu destesi yok (en azından şimdilik). Uygulamanın 16+16 kartlık destesi tek kaynaktır; her çekilişte rastgele kart gelir, deste bitince karıştırılıp yenilenir. Fiziksel desteyle senkronizasyon gerekmez.
+9. **JSON dışa/içe aktarma kalacak.** Cari oturum (oyuncular, bakiyeler, sahiplikler, ev/konak, ipotek, Kodes/iflas, işlem günlüğü) `.json` olarak indirilebilir ve geri yüklenebilir. **Fotoğraflar da dosyaya dahildir** (Base64; fotoğraf başına en fazla 300 KB). İçe aktarma önce doğrular ve onay ister.
+10. **Geçmiş / Anılar:** Tamamlanan oturumlar ayrı bir bölümde saklanır ve yeni oturum bunları silmez. Her kayıt: tarih/saat, oyuncular (isim + fotoğraf), final bakiyeler, kazanan (varsa), tam işlem günlüğü ve mülk özeti. Kayıtlar uygulamada görüntülenebilir ve JSON olarak dışa aktarılabilir.
+11. **Oturum bitişi:** Uygulama oyunun bittiğini kendiliğinden bilemez. Bankacı **"Oturumu Bitir"** der ve **kazananı listeden kendisi seçer** (veya "kazanan yok"). Özet + günlük anılara kaydedilir; kazanan "Kazananlar" listesinde görünür. Ardından yeni oturum başlatılabilir.
+12. **Depolama modeli (hibrit):** Tarayıcı, güvenlik nedeniyle cihazdaki bir dosyaya sessizce yazamaz. Bu yüzden:
+    - Oyun sırasında çalışma kopyası otomatik olarak IndexedDB'de tutulur.
+    - "Oturumu Bitir" anında o oturumun **anı dosyası (JSON) cihaza indirilir**; ayrıca uygulamadaki Geçmiş'te kopyası kalır.
+    - Geçmiş kayıtları tek tek veya toplu olarak JSON dosyası şeklinde dışa aktarılabilir/içe aktarılabilir.
+    - Tamamen "sadece cihaz dosyası" modeli her açılışta dosya seçmeyi gerektirir ve otomatik kaydı imkânsız kılar; bu yüzden kullanılmaz.
+    - (İleride, destekleyen tarayıcılarda File System Access API ile seçilen bir arşiv dosyasına otomatik yazma eklenebilir; iOS Safari'de çalışmaz.)
+
+## 3. Hedef Arayüz Akışı
+
+Sekmeler: **Oyuncular · Emlak · Kartlar · Günlük · Geçmiş**
+
+### Oyuncular
+- Fotoğraf + isim + bakiye.
+- Fotoğraf kaynağı: **"Kamerayla çek"** veya **"Galeriden seç"**. Her oturumda yeni fotoğraf teşvik edilir; istenirse önceki fotoğraf korunur.
+- Hızlı tutarlar: +10, +50, +100, +200, +500, ± serbest tutar + açıklama.
+- Oyuncular arası transfer.
+- Kodes'e gönder / 50 TL öde / çıkış kartı kullan.
+- İflas işaretle / işareti kaldır.
+- İsim ve fotoğraf düzenleme.
+
+### Emlak
+- 40 kare, renk gruplarına göre; mülk adı, fiyat, sahip, ev/konak, ipotek durumu.
+- Mülkü **oyuncuya ata / sahipsiz yap** (satın alma sadece tahtada olduğu için giriş bankacıdan).
+- Ev/konak ekle–çıkar (eşit inşa kuralı korunur; bankacı isterse engel uyarısı).
+- İpotek / ipoteği kaldır (+%10 işlem ücreti).
+- Kamu Fonu'na sat (%75; ipotekli veya evli mülk satılamaz).
+- **Kira hesaplayıcı:**
+  - Girdiler: mülk, ödeyen, sahip, gerekirse zar toplamı.
+  - Arsa: ev/konak tablosu, tam renk setinde iki kat.
+  - Uğrak Noktası: sahip olunan nokta sayısına göre.
+  - Kamu Hizmeti: zar toplamı × 4 / × 10.
+  - Nasip 6–7 için **1.5 kat** (yukarı yuvarlama), Nasip 8 için **10 kat** seçeneği.
+  - Sonuç gösterilir; "Öde" ile ödeyen → sahip transferi yapılır.
+
+### Kartlar
+- "Nasip Çek" ve "Kamu Fonu Çek" butonları; 16'şar kartlık deste, deste bitince karıştırılıp yenilenir.
+- Fiziksel kart destesi kullanılmayacak; kartın kendisi ve metni uygulamadan gelir.
+- Kart başlığı ve açıklaması gösterilir.
+- Sonuç eylemleri: para ekle/düş, Kodes'e gönder, çıkış kartı ver.
+- Hareket/konum gerektiren kartlar yalnızca bilgi metni olarak gösterilir.
+
+### Günlük
+- Tüm işlemler açıklama, oyuncu, tutar ve saatle listelenir.
+- İşlem günlüğü oturumun parçasıdır; IndexedDB'de saklanır ve JSON dışa aktarmaya dahildir. Ayrı bir dosya değildir.
+- Geri alma da günlüğe yazılır ("şu işlem geri alındı").
+- Son 2 işlemi geri al butonu.
+
+### Geçmiş / Anılar
+- "Oturumu Bitir" ile kapatılan her oturum burada bir anı kartı olarak durur.
+- Kart üzerinde: tarih/saat, oyuncu fotoğrafları ve isimleri, kazanan, final bakiyeler; altında açılabilir tam günlük ve mülk özeti.
+- Fotoğraflar her kayda **ayrı kopya** olarak gömülür (o günün fotoğrafı sonradan değişmez).
+- Yeni oturum başlatmak bu kayıtları silmez.
+- Kayıt bazında "JSON olarak dışa aktar" ve (istenirse) silme; üstte "tüm anıları dışa aktar".
+- Ayrıca üstte "Kazananlar" listesi: tarih + kazanan + oyuncu sayısı.
+
+### Oturum
+- IndexedDB otomatik kayıt (cari durum + fotoğraflar).
+- "Yeni Oturum": bakiyeler, mülkler, günlük ve desteler sıfırlanır; **Geçmiş/Anılar korunur**. Her oyuncu için yeni fotoğraf çekmeyi/seçmeyi teşvik eden ekran; "önceki fotoğrafları koru" seçeneği de var.
+- "Oturumu Bitir": kazanan bankacı tarafından seçilir (veya "kazanan yok"), özet + günlük anılara kaydedilir ve **anı JSON dosyası cihaza indirilir**; ardından yeni oturum başlatılır.
+- JSON dışa/içe aktarma: **kalacak** (fotoğraflar dahil, doğrulama + onay ile).
+
+## 4. Değişmeyen Oyun Kuralları
+
+- 2–6 oyuncu, başlangıç 1500 TL, geçiş +200 TL; tahta 40 kare.
+- Başlangıç = 0, Kodes = 10, Kodese Gir = 30, Ücretsiz Otopark = 20.
+- Kodes: 50 TL veya çıkış kartı; 3 tur / 3 çift zar bankacı tarafından masada uygulanır.
+- İpotek: bedelin %50'si; geri alımda +%10 işlem ücreti.
+- Yapı: 4 ev + 1 konak; eşit inşa; tam sette boş arsa kirası iki katı.
+- Vergiler: Tellidede 200 TL, Lüks Vergisi 100 TL; Ücretsiz Otopark'ta para yok.
+- 16 Nasip + 16 Kamu Fonu; deste bitince kullanılanlar karıştırılıp yeniden konur.
+- Açık artırma yok; satın almayan oyuncu mülkü Kamu Fonu'nda bırakır.
+- Kamu Fonu'na satış: bedelin %75'i; mülk sahipsiz kalır.
+- Nasip 6–7: en yakın Uğrak Noktası, kira 1.5 kat (yukarı yuvarlanır).
+- Nasip 8: en yakın Kamu Hizmeti, yeniden zar, toplamın 10 katı.
+- Kart metinleri 1 tabanlı, kod 0 tabanlıdır (11. kare = index 10).
+
+## 5. Mevcut Kod ile Hedef Arasındaki Fark
+
+### Şu anki durum (tamamlandı, fakat yeni modele uymuyor)
+- `src/TontikMonopoly.Core` + `src/TontikMonopoly.Web` mimarisi kurulu; `dotnet build` 0 hata/0 uyarı.
+- Motor şu an **tam oyun simülatörü**: aktif oyuncu, zar, konum, tur, otomatik kira, otomatik kart etkisi, Kodes tur sayacı, otomatik iflas.
+- Kurulum/oyun ekranları, IndexedDB kaydı, fotoğraf, günlük, JSON, responsive tasarım çalışıyor.
+- Bu kod doğru çalışıyor ancak kesinleşen ürün tanımıyla çelişiyor.
+
+### Hedef sadeleştirme (uygulanıyor)
+- [x] `GameEngine` içinden konum, sıra, tur, zar, otomatik iniş/kart/iflas akışı çıkarıldı.
+- [x] `GameState` sadeleşti: oyuncular, mülkler, desteler, günlük, oturum bayrağı; konum/tur/zar alanları kaldırıldı.
+- [x] Her işlemde oyuncu seçimi; "aktif oyuncu" varsayımı kalktı.
+- [x] Emlak: sahiplik atama, inşa, ipotek, Kamu Fonu'na satış ve kira hesaplayıcı motoru hazır.
+- [x] Kart: çek → göster → "Uygula" (hareket kartları bilgi olarak).
+- [x] Son 2 işlem için geri alma (snapshot yığını).
+- [x] Kodes: yalnızca durum + 50 TL/çıkış kartı; tur sayacı yok.
+- [x] İflas: yalnızca işaretleme; otomatik mülk devri yok.
+- [x] `SessionMemory` + `EndSession(kazanan)` modeli hazır.
+- [x] Fotoğraflar JSON dışa/içe aktarmaya dahil; kamera/galeri.
+- [x] Yeni oturumda fotoğraf koru/yenile panosu, oyuncu rozeti ve yenileme yolları (7. aşama).
+- [x] Geçmiş/Anılar deposu + "Oturumu Bitir" + anı JSON indirme + Geçmiş sekmesi arayüzü (6. aşama).
+- [x] Dışa aktarma tek kaynaktan (`ArchiveExporter`), yedek hatırlatıcısı (`BackupTracker`) ve depolama yazma hatası uyarısı (`GameSession.StorageError`).
+- [x] Mevcut hesaplama yardımcıları (kira, ipotek, satış, inşa) yeniden kullanıldı.
+
+## 6. Korunacaklar
+
+- `Data/GameData.cs`: tahta, 16+16 kart, tüm sabitler (tek doğruluk kaynağı).
+- `Models`: Player, Property, Card, GameLogEntry (sadeleştirilerek).
+- Kira/ipotek/inşaat/Kamu Fonu satışı hesaplamaları.
+- `GameSerializer` (JSON) ve Web tarafındaki IndexedDB `GameSession` / `PhotoStore`.
+- Tasarım sistemi, koyu/açık tema, fotoğraf avatarı, responsive yerleşim.
+- Arşiv: `C:\Users\Ömer\Desktop\tontikopoly-yedek-2026-11-29.zip`, `C:\Users\Ömer\Desktop\tontikopoly-eski-2026-11-29\` ve sadeleştirme öncesi `C:\Users\Ömer\Desktop\tontikopoly-yedek-once-sadelestirme-2026-11-29-1432.zip`.
+
+## 7. Doğrulama (mevcut kod için)
+
+- `dotnet build` (`TontikMonopoly.sln`) → 0 uyarı, 0 hata.
+- **4–5. aşama motor smoke testi (48 kontrol) → 48/48 geçti** (geçici konsol projesi, repo dışında; sonra silindi): deste döngüsü (16 farklı kart, tükenince yenileme), her kart türünün önizlemesi/uygulaması, iflas işaretli oyuncunun sayılmaması, ev/konak masrafı, yalnızca masada oynanan kartların günlük/geri alma yuvasını tüketmemesi, geri alma (bakiye, günlük korunumu, deste dönüşü, LIFO).
+- **Headless Edge arayüz testi (19 kontrol) → 19/19 geçti**: kurulum, 3 oyuncu, oturum başlatma, Kartlar sekmesi (deste sayacı 16/16 → azalan), kart çekme/gösterme/önizleme, "Uygula → İsim", günlük kaydı, geri alma (mesaj + "Geri alındı" satırı + bakiye dönüşü), mobil tek sütun, Blazor hata çubuğu kapalı, konsolda hata yok. Ekran görüntüleriyle görsel denetim yapıldı.
+- İlk smoke koşusu gerçek bir hata yakaladı: `DrawCard` geri alma anlık görüntüsünü kart düştükten sonra alıyordu; düzeltildi.
+- **Dört ayrı headless Edge koşusu, toplam 76 kontrol → hepsi geçti** (araçlar `%TEMP%\tontik-edge\drive.js`, `drive6.js`, `drive7.js`, `drive8.js`):
+  - `drive.js` (Kartlar + Günlük + 2 adımlı geri alma) **19/19** — 6. aşama refactorlarından sonra regresyon kontrolü olarak tekrar koşturuldu.
+  - `drive6.js` (Geçmiş uçtan uca) **31/31**.
+  - `drive7.js` (IndexedDB kalıcılığı) **9/9** — sayfa yenilenince bakiye geri geliyor, deste durumu (15/16) korunuyor, günlük korunuyor, oturum doğrudan oyun ekranında açılıyor, uygulanmamış kart bilinçli olarak boş.
+  - `drive8.js` (fotoğraf akışı + depolama uyarısı) **24/24** — kurulumda gerçek PNG seçme (CDP `DOM.setFileInputFiles`), **1 MB fotoğrafın kabul edilip 512×512 JPEG'e (157 KB) küçültülmesi**, **11,5 MB dosyanın reddedilmesi** ("Fotoğraf 10 MB'tan küçük olmalı.") ve reddedilen dosyanın önceki fotoğrafı bozmaması, oturum şeridinde fotoğraflar, anı JSON'undaki gömülü kopyanın depodaki küçültülmüş JPEG ile birebir aynı olması, yeni oturumda fotoğrafların korunması, fotoğrafı silip baş harfe dönme, **silinen fotoğrafa rağmen anı kartının o günün gömülü kopyasını göstermesi**, yenilemeden sonra ikisinin de doğru durumda kalması; **yazma engellendiğinde uyarının çıkması, işlemin yine de yapılması, "Tamam" ile kapanması ve yazma düzelince kendiliğinden kalkması**.
+  - `drive10.js` (yedek hatırlatıcısı) **14/14** — boş uygulamada çıkmıyor; oturum başlayınca çıkıyor; yalnızca ilgili buton görünüyor; "Sonra" kapatıyor ve erteleme **sayfa yenilemesinden sonra da sürüyor**; eski yedek tarihi yazılınca "Son yedek: 01.01.2020" ile tekrar çıkıyor; buton oturum dosyasını gerçekten indiriyor (`tontikopoly-oturum-*.json`); yedek alınınca kalkıyor ve yenilemeden sonra dönmüyor; anı varken "Anıları Dışa Aktar" çıkıyor ve `tontikopoly-gecmis-*.json` indiriyor.
+  - Küçültme/uyarı değişikliklerinden sonra dört eski koşu tekrar koşturuldu: **19/19, 31/31, 9/9, 24/24** (regresyon yok). Banner yerleşimi düzeltildikten sonra `drive10` ve `drive8` tekrar: 14/14, 24/24.
+  - `drive10.js` yerini `drive11.js`'e bıraktı (kalıcılık izni + olay tabanlı hatırlatma, **18/18**): şerit koşulları, sessiz açılış denemesi, izin reddi/gerekçesi, izin verilince ve **yenilemeden sonra** şeridin kalkması, kapatma/yedek durumunun yenilemeye dayanması, içerik değişince şeridin dönmesi, anı dosyasının gerçekten inmesi.
+  - `drive12.js` (yeni oturumda fotoğraf koru/yenile, **31/31**): ilk kurulumda pano yok; oturum bitmeden pano/rozet yok; "Oturumu Bitir" ve "Yeni Oturum" sonrası pano + "önceki oturum" rozeti + `photos-carried` IndexedDB kaydı; "Olduğu gibi kalsın" (fotoğraf kalır, işaret silinir, yenilemeye dayanır); "Hepsini temizle" (fotoğraf depodan düşer, baş harfe döner, yenilemeye dayanır); yeni fotoğrafın panoyu çıkarmaması; sonraki oturumda yalnızca fotoğraflı oyuncunun işaretlenmesi; mobilde yatay taşma yok, konsolda hata yok.
+  - **Test taklidi düzeltmesi:** `drive11` ilk koşuda 1 hata verdi ("kalıcı izin yenilemeden sonra da şeridi çıkarmıyor"). Sebep uygulama değil, testin `navigator.storage` taklidiydi: kalıcılık bayrağı normal JS değişkeninde tutuluyordu ve `addScriptToEvaluateOnNewDocument` her yenilemede sıfırlıyordu. Gerçekte `persisted()` izni origin'e bağlıdır ve yenilemeye dayanır; taklit `localStorage`'a taşındı, 18/18 geçti.
+- **6. aşama headless Edge uçtan uca testi (31 kontrol) → 31/31 geçti**: 3 oyuncu → +200/+50 → mülk devri → "Oturumu Bitir" + kazanan seçimi → anı JSON'unun inmesi (içerik denetimi: kazanan, 40 kare, 3 oyuncu, günlük, photos alanı, sahiplik) → kurulum ekranı duyurusu → yeni oturum (anı silinmiyor, rozet 1) → anı kartı (kazanan, final bakiyeler, rozetler, kazanan vurgusu) → detay (mülk özeti + tam günlük) → kayıt ve toplu dışa aktarma → silme → geri içe aktarma → cari oturum yedeğinin reddi → mobilde yatay taşma yok → konsolda hata yok. Ekran görüntüleriyle görsel denetim yapıldı.
+  - Bu koşunun ilk turunda 5 başarısız çıktı: ikisi gerçek hata (yukarıda "Bulunan ve düzeltilen hatalar"), üçü test tarafında içermelerdi (`innerText` CSS `text-transform:uppercase`'ü yansıtıyor; JSON'da `"ownerId": 1` boşluklu yazılıyor; boş durum metni yanlış panelden okunmuş).
+- Eski simülatör dönemine ait testler (zar/hareket/satın alma) artık geçersizdir; yerini yukarıdaki yeni akış testleri aldı.
+- Testler repo dışındaki geçici araçlarla çalıştırıldı (`%TEMP%\tontik-edge\drive.js`, `drive6.js`); depoya kalıcı test hâlâ eklenmedi.
+
+## 8. Sıradaki Görevler (özgün 7 aşamalı plan)
+
+1. [x] Model ve engine sadeleştirme.
+2. [x] Sekmeli arayüz (Oyuncular · Emlak · Kartlar · Günlük · Geçmiş kabuğu; Oyuncular işlevsel).
+3. [x] Sahiplik atama + kira hesaplayıcı (Emlak sekmesi işlevsel).
+4. [x] Kart çekme + "Uygula" (Kartlar sekmesi işlevsel).
+5. [x] 2 adımlı geri alma (Günlük sekmesi işlevsel).
+6. [x] Geçmiş/Anılar + Oturumu Bitir + kazanan (Geçmiş sekmesi işlevsel).
+7. [~] Fotoğraf + JSON:
+   - [x] Kamera/galeri ile fotoğraf (kurulum + Oyuncular sekmesi), cihazda saklama — gerçek dosyayla uçtan uca doğrulandı. Seçilen dosya 10 MB'a kadar; tarayıcıda 512 px JPEG'e küçültülüp saklanıyor (eski 300 KB kabul sınırı gerçek telefon fotoğraflarını engelliyordu).
+   - [x] JSON dışa/içe aktarma; fotoğraflar Base64 olarak `TontikArchive` içinde.
+   - [x] Geçmiş kaydında fotoğrafın **ayrı kopya** olarak saklanması (6. aşamada bağlandı: anı kartı `SessionMemory.Photos` içindeki gömülü kopyayı gösterir, `PhotoStore`'a dokunmaz).
+   - [x] Yeni oturumda "önceki fotoğrafları koru / yenile" akışının belirgin arayüzü (2026-11-30; ayrıntı "7. aşama tamamlananlar").
+
+**Tamamlayıcı teknik işler (aşama dışı):** kural hesaplamaları için **depoya kalıcı** otomatik testler (4–5. aşamada kullanılan 48 kontrol repo dışındaki geçici projede çalıştırıldı, depo testi olarak eklenmedi); test koşulabilirliğini artırmak için istenirse `git init` + commit.
+
+### 2–3. aşama tamamlananlar (2026-11-29)
+- `GameScreen`: başlık eylemleri (dışa/içe aktar, yeni oturum, oturumu bitir + kazanan seçimi), oyuncu şeridi, sekmeli gövde, anı kaydetme + anı JSON indirme + yeni oturum kurulumuna dönüş.
+- `PlayersTab`: isim düzenleme, kamera/galeri fotoğrafı, hızlı tutarlar, serbest ± tutar + açıklama, oyuncular arası transfer, Kodes gönder/50 TL öde/çıkar, çıkış kartı ver–kullan, iflas işaretle–kaldır.
+- `EmlakTab`: renk grupları + Uğrak Noktaları + Kamu Hizmetleri + Özel Kareler olarak 40 kare; mülk detay modalı; sahiplik atama, yapı, ipotek, Kamu Fonu'na satış; kira hesaplayıcı (normal, Nasip 1.5×, Nasip 10×) ve "Öde".
+- `PhotoStore`: 300 KB sınırı, `SetFromFileAsync`, `Snapshot`, `ReplaceAsync`.
+- `GameSession`: `state-v3` anahtarı, `ConfirmAsync`, `DownloadAsync`.
+- `HistoryStore`: `history-v1`, ekle/sil/birleştir.
+- JSON içe aktarma: `TontikArchive`, ham `GameState` ve `SessionMemory` dosyalarını tanır; onay ister.
+- **Durma noktası:** 2. ve 3. aşama bitti. Sıradaki: 4 (Kartlar), 5 (Geri alma), 6 (Geçmiş/Anılar), 7 (Fotoğraf + JSON — kısmen yapıldı).
+
+### 4–5. aşama tamamlananlar (2026-11-30)
+
+**Kartlar (4. aşama)**
+- `KartlarTab`: iki deste kartı (Nasip sarı / Kamu Fonu camgöbeği) ile kalan kart sayacı (`n/16`) ve "Nasip Çek" / "Kamu Fonu Çek" butonları.
+- Çekilen kart modal değil **sayfa içi panel** olarak gösterilir: başlık, açıklama, masada-hareket notu, uygulanacak oyuncu seçimi, sonuç önizlemesi ve **"Uygula → OyuncuAdı"** butonu.
+- Çekilen kart `GameSession.PendingCard` içinde tutulur; sekmeler arasında gezinince kaybolmaz (Nasip 6–8 akışında Emlak'taki kira hesaplayıcıya bakmak için gerekli). IndexedDB/JSON'a yazılmaz, oturum sıfırlanınca temizlenir.
+- `GameEngine.PreviewCard(card, playerId)` → yeni `CardPreview` kaydı: `Effect` (Money/Kodes/ExitCard/TableOnly), oyuncuya net `Amount`, tek cümlelik `Explanation`, `RequiresTableMove`, `RentModifierHint`. Para tutarı ev/konak ve oyuncu sayısına bağlı olduğundan tek kaynak burasıdır; `ApplyCard` günlük satırını da buradan üretir (mesaj tekrarı yok).
+- Yalnızca masada oynanan kartlar (GoToProperty, GoBack3Spaces, en yakın Uğrak/Kamu Hizmeti) için "Uygula" yoktur; bakiyeyi değiştirmez, günlük ve **geri alma yuvası tüketmez** (`ApplyCard` bu kartlarda hiçbir yan etki üretmez).
+- Yeni `CardEffect` enum'u ve `CardPreview` modeli eklendi.
+
+**Günlük + geri alma (5. aşama)**
+- `GunlukTab`: "Geri Alma" paneli (son 2 işlem, en yenisi üstte; LIFO nedeniyle sıradaki pasif) + tam işlem günlüğü (en yeni üstte, tür etiketi, saat, tutar renkli).
+- `GameEngine.MaxUndoSteps` public; `UndoDescriptions` artık **en yeniden eskiye** sıralı.
+- **Geri alma günlüğü silmez:** anlık görüntüden yalnızca oyun durumu (oyuncular, mülkler, desteler) geri yüklenir; canlı günlük korunur ve altına "Geri alındı: …" satırı eklenir. Bankacının denetim izi eksiksiz kalır.
+
+**Bulunan ve düzeltilen hatalar**
+- **Deste hiç yenilenmiyordu:** `DrawCard` çekilen kartı destenin altına koyuyordu; deste hiç tükenmiyor, her 16 çekilişte aynı sıra tekrarlıyordu. Artık kart desteden düşer; deste boşalınca tüm 16 kart karıştırılıp yeniden konur (4. bölüm kuralı: "Deste bitince kullanılan kartlar karıştırılıp yeniden konur"). Eski `state-v3` kayıtları 16 kartla geldiği için uyumlu.
+- **Çekiliş geri alınınca deste dönmüyordu:** anlık görüntü kart düştükten sonra alınıyordu; sıralama düzeltildi.
+
+**Web tarafı ortak parçalar**
+- `RentTypeLabels`: kira türü etiketleri tek kaynak; `EmlakTab` seçenekleri ve kart ekranındaki yönlendirme aynı metni kullanır.
+
+### 4–5. aşama ürün kararları (onaya açık)
+- **"Başlangıç Noktasına İlerle" kartı:** piyon hareketi masada, ancak kartın **+200 TL sonucu uygulamada** işlenir (`Effect = Money`, `RequiresTableMove = true`). Gerekçe: sonuç koşulsuz ve uygulama geçiş parasını hiç takip etmediği için çift sayma riski yok. İstenirse `TableOnly` yapılabilir.
+- **Yalnızca masada oynanan kartlarda "Uygula" butonu yoktur**; yalnızca "Kapat" vardır. Çekim zaten günlüğe yazıldığı için ek kayıt gerekmez.
+- **Nasip 6–8 için kira yönlendirmesi:** kart paneli, Emlak sekmesindeki kira hesaplayıcıda hangi türün seçileceğini yazar (sekme otomatik geçilmez; ayrıca çekilen kart kaybolmaz).
+
+### 6. aşama tamamlananlar (2026-11-30)
+
+**Geçmiş sekmesi (`GecmisTab`)**
+- **Kazananlar** paneli: kazanan adı + final bakiyesi + oyuncu sayısı + tarih; kazananı olmayan oturumlar listelenmez.
+- **Anı kartları:** tarih · süre · "Kazanan: X" başlığı; rozetler (oyuncu sayısı, işlem sayısı, `sahipli/28` mülk); oyuncu hapları (gömülü fotoğraf veya baş harf, final bakiyesi, Kodes/İflas rozetleri, kazananın hapı amber vurgulu).
+- **Detayı Aç** ile: **mülk özeti** (oyuncu bazında mülk adları + "2 ev / konak / ipotekli" ekleri + sahipsiz kare sayısı) ve **tam günlük**.
+- Kayıt bazında **JSON olarak Dışa Aktar** (adı "Oturumu Bitir"de inen dosyayla aynı: `tontikopoly-ani-yyyyMMdd-HHmm.json`), **Sil** (onaylı; "cihaza indirdiğin JSON yedeği silinmez" notuyla), üstte **Tüm Anıları Dışa Aktar** ve **Geçmiş İçe Aktar**.
+- **İçe aktarma üç biçimi de kabul eder:** `TontikHistoryArchive`, `SessionMemory` listesi, tek `SessionMemory`. Kayıt sayısı kadar onay ister, tahta yapısı uyuşmayan kayıtları atlar ve sayısını söyler; `HistoryStore.MergeAsync` Id ile mükerrerini ekler.
+
+**Ortak parçalar**
+- `LogList.razor`: günlük satırı görünümü tek yerden (Günlük + anı detayı). Sıralamayı çağıran taraf belirler; `GunlukTab`deki tekrar eden etiket tabloları buraya taşındı.
+- `TontikHistoryArchive` modeli: `Type = "TontikopolyGecmisi"` + `Memories` listesi.
+- `Session.Announcement`: oturum bitince ekran kurulum ekranına döndüğü için GameScreen mesajı hiç basılamıyordu; tek seferlik duyuru artık kurulum ekranında görünüyor ve yeni oturum başlayınca temizleniyor.
+
+**Bulunan ve düzeltilen hatalar**
+- **Duyuru hiç görünmüyordu:** `Announcement`, `Engine.PrepareNewSession()` çağrıldıktan *sonra* set ediliyordu; o çağrı ekranı kurulum ekranına çevirip render'ı tetikliyor, yani banner basılmadan önce gelmiyordu. Sıra düzeltildi (duyuru önce yazılır).
+- **"Cari oturum yedeği" Geçmiş'e anı olarak sızıyordu:** `SessionMemory.EndedAt` varsayılanı `DateTime.Now` olduğu için, `endedAt` alanı olmayan bir JSON (ör. `TontikArchive`) `SessionMemory` olarak çözümlendiğinde "bitiş tarihi var" gibi görünüp doğrulamayı geçiyordu. Varsayılan kaldırıldı (bilerek boş); içe aktarmada "anı" ile "cari oturum yedeği" artık ayrışıyor. Gerçek anıyı yalnızca `GameEngine.EndSession` üretir ve tarihi o zaman yazar.
+
+### 6. aşama ürün kararları (onaya açık)
+- **Kazananlar listesi yalnızca kazanan seçilmiş oturumları gösterir**; "kazanan yok" ile kapatılanlar anı kartı olarak kalır ama listeye girmez.
+- **Geçmiş içe aktarma ile oturum içe aktarma ayrı kapılardır:** Geçmiş'teki "Geçmiş İçe Aktar" yalnızca anı ekler, cari oturuma dokunmaz. Cari oturum yedeği üstteki "İçe Aktar"dan yüklenir; Geçmiş'e böyle bir dosya seçilirse anlaşılır bir hata mesajı verilir.
+- **Anı kartı, fotoğrafı `PhotoStore`'dan değil kaydın kendi `Photos` alanından okur** (`PlayerAvatar` `UseStore=false` + `PhotoUrl` ile) — o günün fotoğrafı sonradan değişirse anı bozulmaz.
+- **Geçmiş'e oturum kurulumundan erişilemez:** anı kartlarını görmek için önce yeni oturum başlatılmalı. Bunu yumuşatmak için kurulum ekranında duyuru satırı var; kalıcı çözüm (kurulum ekranından Geçmiş'i açmak) istenirse ayrıca kararlaştırılacak.
+
+### 7. aşama tamamlananlar (2026-11-30)
+
+**Yeni oturumda "önceki fotoğrafları koru / yenile" akışı**
+- **İşaret:** Oturum `Oturumu Bitir` veya onaylı `Yeni Oturum` ile kapandığında `PhotoStore.MarkCarriedOverAsync()` eldeki tüm fotoğrafları "önceki oturumdan" diye işaretler ve `photos-carried` anahtarıyla IndexedDB'ye yazar; sayfa yenilense de sürer. Hiçbir fotoğraf silinmez.
+- **Pano (`SetupScreen`):** Kurulum ekranında işaretli oyuncu varsa "Fotoğraflar önceki oturumdan" paneli çıkar: korunan oyuncu sayısı, "Olduğu gibi kalsın" (işaretleri siler, fotoğraflar kalır) ve "Hepsini temizle" (yalnızca işaretli fotoğrafları siler, onay ister, avatarlar baş harfe döner).
+- **Oyuncu satırı:** İşaretli her oyuncuda "önceki oturum" rozeti; yanında zaten var olan **Kamerayla çek** / **Galeriden seç** / **Fotoğrafı sil** düğmeleri. Yeni fotoğraf seçmek o oyuncunun işaretini kendiliğinden kaldırır (yeni kare geldi).
+- **Karar noktaları:** İşaretler `GameSession` durumuna değil `PhotoStore`'a aittir (fotoğraf oyun durumu değil; oyun JSON'una/anıya yazılmaz). Oturum içe aktarma (`Photos.ReplaceAsync`) ve "Tüm fotoğrafları temizle" işaretleri temizler. Yeni oyuncu ekleme/çıkarma mevcut kimliklerle çalıştığı için fotoğraflar oyuncuya bağlı kalır.
+- **Doğrulama:** `drive12.js` **31/31**; gerçek dosyayla (PNG) kurulum → oturum → bitir → koru/temizle → yenileme → yeni oturum zinciri uçtan uca. Ekran görüntüleri `%TEMP%\tontik-edge\10-foto-carry.png`, `11-foto-carry-mobil.png`.
+
+### Fotoğraf onarımı (2026-11-30)
+
+- **Hata:** Fotoğraf seçildiğinde dosya okunup IndexedDB'ye yazılıyor, **ancak ekranda hiçbir şey değişmiyordu.** `PlayerAvatar` fotoğrafu depodan okuyor; parametreleri (`PlayerId`, `Name`, `Accent`, …) değişmediği için Blazor bileşeni yeniden çizmiyor, depo okunmuyordu. Yeni sekime/sayfaya geçene kadar kullanıcı fotoğrafın geldiğini göremiyordu — veri doğru, görsel geri bildirim yok.
+- **Onarım:** `PhotoStore` bir `Changed` olayı yayınlıyor (`SetAsync / RemoveAsync / ReplaceAsync / ClearAsync` sonrasında); `PlayerAvatar` `IDisposable` olarak bu olaya abone olup `StateHasChanged` tetikliyor, `Dispose`'ta aboneliği bırakıyor. Böylece şeritteki, Oyuncular sekmesindeki ve kurulum ekranındaki tüm avatarlar aynı anda yenileniyor.
+- Fotoğraf durumu oyun durumu olmadığı için `GameSession.Changed` **bilinçli kullanılmadı**: o olay her çağrıda tam durum JSON'unu IndexedDB'ye yazdırıyor (fotoğraf için gereksiz) ve yanlış anlam taşırdı.
+- Anı kartları `UseStore=false` + açık `PhotoUrl` kullandığı için bu olaydan etkilenmez; "o günün fotoğrafı sonradan değişmez" kuralı bozulmadı (test edildi).
+
+### Fotoğraf küçültme + depolama uyarısı (2026-11-30)
+
+**1. Fotoğraf avatar boyutuna küçültülüyor (`tontik.shrinkImage` + `PhotoStore`)**
+- Ölçüler: en uzun kenar **512 px**, **JPEG kalitesi 0,82**, saydamlık için beyaz zemin, EXIF yönü `imageOrientation: "from-image"` ile düzeltilir.
+- Kabul sınırı **seçilen dosya** için 10 MB, **saklanan veri** için 300 KB güvenlik sınırı. Eskiden 300 KB doğrudan kabul sınırıydı; yani **telefonla çekilen gerçek bir fotoğraf (2–5 MB) hiç kabul edilmiyordu** — asıl sorun depolamadan önce buydu.
+- Küçültme `canvas` ile tarayıcıda yapılır; yeni paket yok, fotoğraf cihazdan çıkmaz. Sunucu/katman değişikliği yok: mevcut `window.tontik` köprüsüne bir fonksiyon eklendi.
+- Küçültmenin çalışmadığı tarayıcıda yedek yol: dosya zaten ≤300 KB ise olduğu gibi saklanır, değilse anlaşılır hata verilir.
+- Seçim alanları `data-tontik-photo` ile etiketlenir; anahtarı tek yerden (`PhotoStore.InputKey`) üretir, arayüz ve küçültme çağrısı aynı değeri kullanır.
+- Ölçülen: 1 MB PNG → 512×512 JPEG **157 KB** (test görüntüsü amaçsız gürültü; gerçek fotoğrafta ~30–60 KB beklenir).
+
+**2. Depolama hatası artık görünür (`GameSession.StorageError`)**
+- `GameSession` (durum), `PhotoStore` (fotoğraflar) ve `HistoryStore` (anılar) yazma başarısız olduğunda `ReportStorageFailure("...")` çağırır; `Home` her iki ekranın üstünde tek bir uyarı şeridi basar ("bu cihaza kaydedilemedi … sayfayı yenilersen kaybolur … Dışa Aktar ile yedek al").
+- Uyarı işlemi **durdurmaz** (işlem bellekte geçerli kalır), "Tamam" ile kapatılır ve bir sonraki başarılı yazmada kendiliğinden kalkar. Eskiden üç katmanda da hata sessizce yutuluyordu.
+
+**Test tarafından ders:** `window.tontik.set` yamalanarak kota hatası taklit edilmeye çalışıldı; Blazor çözümlenen JS fonksiyon yolunu önbelleğe aldığı için yama uygulamaya ulaşmadı ve "yazma hiç yapılmıyor" gibi yanlış bir sonuç üretti. Doğru yöntem **`IDBObjectStore.prototype.put`** seviyesinde ölçmek/yamalamak: yazmanın gerçekten IndexedDB'ye ulaştığı (`["state-v3"]`) ve yazma reddedildiğinde uyarının çıktığı böyle doğrulandı.
+
+### Depolama kota araştırması (kullanıcı sorusu, 2026-11-30)
+
+Tarayıcı gerçeklerinde **sınırsız istemci depolama yok**; kota tarayıcının ve bugünkü ölçüler cömert (MDN kota/tahliye tablosu + caniuse, bugün doğrulandı):
+
+- **Chrome/Chromium (Edge dahil):** tarayıcı başına toplam disk boş alanının **%60'ına** kadar. Kalıcı modda da aynı.
+- **Firefox:** disk boş alanının %10'u ya da 10 GB (küçük olan).
+- **Safari (macOS 14+ / iOS 17+):** tarayıcı uygulamaları için disk boş alanının ~%60'ı; eski Safari 1 GB sonra kullanıcıya soruyor.
+- **Asıl risk kota değil, Safari'nin tahliye politikası:** bir origin **7 gün boyunca hiçbir kullanıcı etkileşimi görmezse** (tıklama/dokunma) betiklerin yazdığı veriler **siliyor** (sunucu cookie'leri hariç). Yani oyuna bir hafta dokunulmazsa iOS/Safari'de oturum + fotoğraflar + anılar kaybolabilir. Düşük depolama alanındaysa LRU ile de silinebilir; `navigator.storage.persist()` bunu ve LRU tahliyesini engelliyor ama **kotayı büyütmüyor** (MDN: "sınırsız yapmaz").
+- **"Dosyalardan seçme" (File System Access API):** `showOpenFilePicker/showSaveFilePicker` — masaüstü Chrome 86+ ✓, Edge 86+ ✓, **Android Chrome 158+ ✓**, **iOS Safari ✗ (hiçbir sürüm)**. Yani birincil depo olamaz (iOS hedef), ama "arşivi seçtiğim dosyaya yaz" ek modu olarak eklenebilir. Zaten tüm tarayıcılarda çalışan manuel yol kullanımda: JSON dışa/içe aktarma.
+- Mevcut tasarımın gerçek maliyeti: `photos` ve `history-v1` **tek JSON string** olarak her değişimde baştan yazılıyor. Fotoğraflar ham 300 KB limitiyle ve her anıya kopyalanarak saklanırsa 6 oyuncuda ~2,4 MB/anı (Base64 ile) → 20 anı ~48 MB; kota değil ama her yazımda o string'i serialize etmek telefonda yavaşlar.
+- **Öneriler ve durum:** (1) fotoğrafı `canvas` ile küçült → **yapıldı**; (2) yazma hatasını göster → **yapıldı**; (3) `navigator.storage.persist()` + yedek hatırlatması (Safari 7 gün riski) → **beklemede, kullanıcı "dosyaya kayıt" yönünü sordu**; (4) aynı fotoğrafı anılar arasında tek kopyada tut (hash) → beklemede; (5) masaüstünde File System Access API ile seçili dosyaya otomatik yazma → iOS'ta olmadığı için ancak opsiyon.
+- **Kullanıcıya cevap (özet):** tarayıcıda sınırsız depo yok; "dosyadan seçme" (FSA) masaüstü Chrome/Edge ve Android Chrome 158+'ta var, **iOS Safari'de yok**, o yüzden birincil depo olamaz. Anı dosyası zaten indirildiği için iOS'ta Dosyalar uygulamasına düşer ve Safari'nin IndexedDB temizlemesinden etkilenmez — risk altında olan **cari oturum** ve **canlı fotoğraflar**.
+
+### Kalıcılık izni + olay tabanlı hatırlatma (2026-11-30)
+
+Kullanıcı isteği: "verim hiç silinmesin; 14 gün / 3 gün sayıları niye var?" → **Zamanlayıcılar kaldırıldı.** O sayılar veri ömrüyle ilgili değildi, yalnızca şeridin ne sıklıkta görüneceğini seçiyordu; artık hiç sayı yok.
+
+- **Asıl çözüm kalıcılık izni.** MDN'in kota/tahliye sayfasındaki kesin kural: tarayıcının otomatik silme mekanizmaları (düşük yer tahliyesi ve Safari'nin "7 gün etkileşim olmazsa sil" kuralı) **`navigator.storage.persist()` ile kalıcılık izni verilmiş origin'lere uygulanmaz.** Şeridin ana butonu bu yüzden **"Kalıcı Yap"**: dokunuşla `persist()` ister (bazı tarayıcılar etkileşim olmadan vermez), izin çıkarsa şerit bir daha görünmemek üzere kalkar. Çıkmazsa gerekçesi ve önerisi söylenir (gizli sekme / site kısıtı) ve yedek butonları önerilmeye devam eder.
+- **Açılışta sessiz bir deneme** yapılır (`tontik.persistStorage`), mevcut durum `tontik.storageStatus` ile okunur (`navigator.storage.persisted()`); izin zaten verilmişse şerit hiç görünmez.
+- **Şeridin koşulu (sayı yok):** içerik var (başlamış oturum ya da anı) **ve** kalıcılık izni yok **ve** kullanıcı bu içerik durumu için henüz bir şey yapmadı. "Bir şey yapmak" = kalıcı yapmak / yedek almak / kapatmak; hepsi `HandledStamp`e yazılır ve **IndexedDB'de kalıcıdır** (yenilemeye dayanır).
+- **Şerit ne zaman geri gelir:** içerik durumu değişince. `ContentStamp = anı sayısı × 1000 + (oturum açıksa 1)` — oyun içi her işlem şeridi geri getirmez; yalnızca yeni oturum başlarken ya da bir oturum anı olarak kapanırken gelir.
+- **Her indirilen JSON yedek sayılır:** bütün dışa aktarmalar `GameSession.DownloadAsync`'ten geçtiği için "Oturumu Bitir"in indirdiği anı dosyası da `MarkExportedAsync` tetikler; "Son yedek: …" şeritte gösterilir.
+- **`ArchiveExporter`**: dosya adları/biçim tek yerde (`tontikopoly-oturum-*.json`, `tontikopoly-gecmis-*.json`); `GameScreen.ExportAsync` ve `GecmisTab.ExportAllAsync` buraya bağlandı (kopya kod gitti).
+- **iOS notu:** hangi tarayıcı açılırsa açılsın (Brave dâhil, hepsi WebKit) File System Access API yok; otomatik "seçili dosyaya yaz" iOS'ta mümkün değil → FSA seçeneği ertelendi. Ayrıca **gizli sekmede veriyi hiçbir şey kurtarmaz** (sekme kapanınca silinir); orada tek güvence indirilen JSON.
+- **Kalıcılık izni de kesin garanti değil:** kullanıcı site verisini elle temizlerse, cihaz sıfırlanırsa ya da gizli sekmedeysek veri gider. "Kesin kaybolmasın"ın tek kesin yolu verinin tarayıcı dışında da durması: indirilen JSON — ya da proje kuralları değişirse sunucu.
+
+## 9. Karara Bağlananlar
+
+- [x] Kazananı **bankacı** listeden seçer (veya "kazanan yok").
+- [x] JSON dışa/içe aktarma korunacak; **fotoğraflar da dahil** (Base64, fotoğraf başına 300 KB sınırı).
+- [x] Fotoğraflar her oturuma özel: **Kamerayla çek** + **Galeriden seç**; yeni oturumda yeni fotoğraf teşvik edilir, "önceki fotoğrafları koru" seçeneği de var.
+- [x] Kart destesi: fiziksel deste yok; uygulama destesi tek kaynak, rastgele çekim + 16'da yenileme.
+- [x] İşlem günlüğü korunacak; oturumun parçası ve JSON dışa aktarmaya dahil.
+- [x] Geçmiş/Anılar: biten oturumlar saklanacak; yeni oturum silmeyecek; kazanan "Kazananlar" listesinde tutulacak.
+- [x] Anılarda fotoğraflar kayıt başına **ayrı kopya** (o günün fotoğrafı sonradan değişmez).
+- [x] Depolama hibrit: IndexedDB çalışma kopyası + oturum sonunda cihaza **anı JSON dosyası** indirme; Geçmiş'te kopya kalır.
+- [x] Masaüstü webcam (canlı kamera) **eklenmeyecek**; fotoğraf kaynağı mobilde kamera, masaüstünde dosya seçici (2026-11-30).
+- [x] Anılarda fotoğraf **her kayda ayrı kopya** olarak gömülür (hash/tek kopya yok) (2026-11-30).
+- [x] Kalıcılık izni verilmişken ayrı bir "Depolama: kalıcı ✓" bilgisi gösterilmeyecek (2026-11-30).
+- [x] **Tam set kirası ipotekli üye varken de iki kattır** (resmî kural, 2026-12-01). İpotekli mülkün kendisi kira getirmez; inşa hakkı ipoteksizlik şartına bağlı kalır.
+- [x] **Kodes çıkış kartı adet olarak tutulur** (2026-12-01): oyunda toplam 2 kart vardır, fazlası dağıtılmaz; kart yalnızca Kodes'teyken kullanılır.
+- [x] **Kart uygulaması geri alınınca çekilen kart panele döner**; açık kart varken yeni kart çekilemez (2026-12-01).
+
+## 10. Açık Sorular
+
+- [x] Masaüstünde gerçek kamera (webcam) erişimi gerekli mi, yoksa dosya seçici yeterli mi? → **Karar (2026-11-30): mevcut hâl yeterli.** Masaüstünde canlı webcam eklenmeyecek; mobilde `capture` ile kamera, masaüstünde dosya seçici açılır. Gerekçe: fotoğraf opsiyonel avatardır ve oyun fiziksel masada oynanır; `getUserMedia` HTTPS/localhost şartı, izin istemi ve hata akışları getirir — kazanç maliyetin altında. Masaüstünde iki düğmenin de dosya seçici açması bilinçli kabul edildi; etiket değişikliği istenirse ayrı iş.
+- [x] Fotoğraf yüklerken **avatar boyutuna küçültülüp JPEG kodlansın mı?** → **Yapıldı (2026-11-30):** 512 px, JPEG 0,82; kabul 10 MB, saklanan 300 KB güvenlik sınırında.
+- [x] Anılarda aynı fotoğrafın **tek kopyası** mı tutsun (hash ile), yoksa her anıya ayrı kopya mı? → **Karar (2026-11-30): her anıya ayrı kopya kalacak.** "O günün fotoğrafı sonradan değişmez" güvencesi korunur; depolama maliyeti bilinçli kabul edildi.
+- [x] **Safari 7 gün riski:** → **Yedek hatırlatıcısı + `persist()` uygulandı (seçenek a).** Ana ekrana ekleme (PWA: manifest + service worker) henüz yok; istenirse ayrı madde.
+- [ ] Şeridin metni/buton etiketleri uygun mu? ("Kalıcı Yap" / "Oturumu Dışa Aktar" / "Anıları Dışa Aktar" / "Kapat".) Zamanlayıcı yok; şerit yalnızca kalıcılık izni yokken ve içerik değiştiğinde çıkar.
+- [x] Kalıcılık izni verilmişken şerit hiç görünmüyor; izin durumunu gösteren küçük bir bilgi (ör. ayar satırı "Depolama: kalıcı ✓") istenir mi? → **Karar (2026-11-30): gerek yok.** Ayrı bir bilgi satırı eklenmeyecek.
+- [x] Depolama yazması başarısız olduğunda hata **kullanıcıya gösterilsin mi**? → **Gösteriliyor (2026-11-30):** `GameSession.StorageError` + `Home` üstünde tek uyarı şeridi; işlem akışını kesmiyor, "Tamam" ile kapanıyor, yazma düzelince kendiliğinden kalkıyor.
+- [ ] Uyarı metni ve yeri beğenilir mi? (Şu an iki ekranın da üstünde kırmızı şerit; alternatif: başlıktaki "Dışa Aktar" yanında nokta/rozet.) **Kullanıcı yerinde görmek istiyor (2026-11-30); karar bekliyor.**
+- [x] Anı dosyaları oturum başına ayrı mı indirilsin, yoksa tüm arşiv tek dosya mı olsun? → **İkisi de var (6. aşamada uygulandı):** "Oturumu Bitir"de o oturumun anı dosyası indirilir + kayıt bazında "JSON olarak Dışa Aktar" + üstte "Tüm Anıları Dışa Aktar" (`TontikHistoryArchive`).
+- [x] Geçmiş kayıtları sınırsız mı tutulsun, yoksa son 10/20 oturumla mı sınırlansın? → **Sınırsız (6. aşamada uygulandı).** Bilinen risk: fotoğraflar her anıya gömülü olduğu için `history-v1` tek JSON string'i hızla büyür (6 oyuncu × 300 KB ≈ 1,8 MB/oturum, Base64 ile ~2,4 MB); kota dolarsa `HistoryStore.SaveAsync` sessizce başarısız olur ve anılar yalnızca bellekte kalır. Kota uyarısı/temizleme arayüzü istenirse 7. aşamada eklenebilir.

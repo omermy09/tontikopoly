@@ -1,0 +1,33 @@
+@implements IDisposable
+@inject PhotoStore Photos
+
+<div class="avatar" style="--avatar-bg:@Accent" aria-hidden="true">
+    @if (ResolvedPhoto is not null)
+    {
+        <img src="@ResolvedPhoto" alt="" />
+    }
+    else
+    {
+        <span>@Initial</span>
+    }
+</div>
+
+@code {
+    [Parameter] public int PlayerId { get; set; }
+    [Parameter] public string Name { get; set; } = "";
+    [Parameter] public string Accent { get; set; } = "#64748b";
+    [Parameter] public string? PhotoUrl { get; set; }
+    [Parameter] public bool UseStore { get; set; } = true;
+
+    private string? ResolvedPhoto => PhotoUrl ?? (UseStore ? Photos.Get(PlayerId) : null);
+
+    private string Initial => string.IsNullOrWhiteSpace(Name) ? "?" : Name.Trim()[..1].ToUpperInvariant();
+
+    // Fotoğraf depodan okunduğu için depodaki değişiklik parametre olarak gelmez;
+    // olaya abone olmadan yeni fotoğraf ancak sekme/sayfa yenilenince görünür.
+    protected override void OnInitialized() => Photos.Changed += OnPhotosChanged;
+
+    private void OnPhotosChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Photos.Changed -= OnPhotosChanged;
+}
