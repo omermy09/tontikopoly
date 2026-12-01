@@ -8,13 +8,21 @@
     <title>Tontikopoly — Dijital Bankacı</title>
     <base href="/" />
     <script>
-        // GitHub Pages'te proje sitesi (/depo/) altında açılınca taban yolunu ayarla.
-        // Alan adı github.io değilse (localhost, özel alan adı) "/" olarak kalır.
+        // Uygulama bir alt yol altında yayınlanırsa (GitHub Pages proje sitesi: /depo/)
+        // taban yolunu bulunulan adresten türet. Kök adreste ve localhost'ta "/" kalır.
         (function () {
-            if (!location.hostname.endsWith("github.io")) return;
-            var segments = location.pathname.split("/").filter(Boolean);
-            if (segments.length > 0)
-                document.querySelector("base").setAttribute("href", "/" + segments[0] + "/");
+            var base = document.querySelector("base");
+            if (!base) return;
+
+            var path = location.pathname;
+            if (path.endsWith("/")) {
+                base.setAttribute("href", path);
+                return;
+            }
+
+            var slash = path.lastIndexOf("/");
+            if (slash > 0)
+                base.setAttribute("href", path.substring(0, slash + 1));
         })();
     </script>
     <link rel="preload" id="webassembly" />

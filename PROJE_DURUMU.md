@@ -25,7 +25,20 @@ Paralel çalışan ikinci bir oturumda yapılan tarama ve doğrulama. Çekirdek 
 - **Yapı:** 2 proje (Core + Web), 40 kaynak dosya; eski WPF/TypeScript/ASP.NET API kalıntısı yok. bin/obj dışında gereksiz dosya yok.
 - **Uçtan uca (headless tarayıcı; önce izole kopyada, sonra gerçek depoda):** 3 oyuncu kurulumu → oturum → mülk devri → ipotek (+30 TL, kaldırma 33 TL) → tam set olmadan inşa engeli ("Renk grubunun tamamı…") → kira hesapla/öde → Nasip çek (hareket kartı yalnızca bilgi) → "Doğrudan Kodes'e Gir" uygula → geri al: Kodes kalkar ve **kart paneli aynı kartla geri gelir (deste 14/16)** → çekilişi geri al: panel kapanır (deste 15/16) → "Oturumu Bitir" + kazanan → anı kaydı (rozetler 3 oyuncu / 9 işlem / 1 sahipli) → yeni oturum → sayfa yenile: oturum, bakiyeler ve anı korunuyor. 375 px mobilde yatay taşma yok; konsolda hata yok.
 - **Açık küçük not (değiştirilmedi):** `Home` yedek şeridi `History.Changed`'i dinlemiyor; Geçmiş'te içe aktarma/silme şeridin "içerik var" durumunu hemen tazelemez (bir sonraki oyun durumu değişiminde düzelir). Abone eklemek, "anı indirildikten sonra yeni oturum başlarken şerit yine görünür" davranışını bozduğu için bilinçli olarak geri alındı; istenirse ayrı ele alınmalı.
-- **Hâlâ eksik (belgede açık maddeler):** depoda kalıcı otomatik test yok, `git` deposu yok, PWA manifest/service worker yok, anılarda fotoğraf tek kopya optimizasyonu ve File System Access API ertelenmiş durumda.
+- **Hâlâ eksik (belgede açık maddeler):** depoda kalıcı otomatik test yok, PWA manifest/service worker yok, anılarda fotoğraf tek kopya optimizasyonu ve File System Access API ertelenmiş durumda.
+
+### GitHub Pages yayını (2026-12-01)
+
+Proje GitHub'a taşındı ve GitHub Pages'e (ücretsiz, public repo) yayınlandı; böylece uygulama tüm cihazlardan tek adresten açılabilir.
+
+- **Depo:** `https://github.com/omermy09/tontikopoly` (public).
+- **Canlı uygulama:** `https://omermy09.github.io/tontikopoly/` — HTTPS; kamera/galeri ve `navigator.storage.persist()` burada da çalışır.
+- **Yayın akışı:** `.github/workflows/deploy.yml` — `main` dalına her push'ta .NET 10 ile `dotnet publish` yapılır, `publish/wwwroot` GitHub Pages'e yüklenir (Actions → Pages, ~1–2 dk).
+- **Alt yol düzeltmesi:** Proje sitesi `/tontikopoly/` altında açıldığı için `index.html` başındaki küçük betik `<base>` yolunu bulunulan adresten türetir; localhost ve kök alan adında `/` kalır. Yerelde `/tontikopoly/` altında servis edilerek doğrulandı (uygulama açıldı, `base` doğru, başarısız istek yok).
+- **Ek dosyalar:** `.gitignore` (bin/obj/publish/`.claude/settings.local.json`), `wwwroot/.nojekyll` (alt çizgili klasörler için güvenlik), `.github/workflows/deploy.yml`.
+- **Doğrulama:** CI çalışması **başarılı**; canlı adreste HTML, `css/app.css`, parmak izli `blazor.webassembly`, `dotnet` runtime ve `dotnet.native`/`TontikMonopoly.*` wasm dosyaları **200**. Yayın çıktısı yerelde Release publish ile de üretildi.
+- **Önemli:** Veriler cihazlar arasında **senkronize olmaz** — her tarayıcı kendi IndexedDB'sinde tutar. Cihaz değiştirmek için Dışa Aktar/İçe Aktar (JSON) kullanılır. Adres (origin) değişirse eski IndexedDB verisi görünmez; geçmeden önce yedek alınmalı.
+- **Güncelleme:** Değişiklikleri `main`e push etmek yeterli; iş akışı yeniden yayınlar. Ücretsiz planda Pages yalnızca public repolarda çalışır.
 
 ## 1. Proje Nedir (kesinleşen tanım)
 
