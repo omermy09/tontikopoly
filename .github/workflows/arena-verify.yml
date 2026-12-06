@@ -51,6 +51,6 @@ jobs:
           kill $SERVER_PID || true
           grep -E '^FAIL:|^SONUÇ:' /tmp/ui-out.txt | sed 's/^/::error::/' || true
           if ! grep -q '^SONUÇ: .* 0 başarısız' /tmp/ui-out.txt; then
-            grep -E 'PASS:|error|Error' /tmp/ui-out.txt | tail -n 40 | sed 's/^/::notice::/' || true
+            cat /tmp/ui-out.txt | tail -n 45 | sed 's/^/::notice::/' || true
             exit 1
           fi
