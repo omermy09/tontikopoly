@@ -192,6 +192,13 @@ m5.BankTransaction(1, -500, "dusur"); // Bankaci 2800, Ayse 2700 (ikisi de <3000
 m5.PassStart(1); // Bankaci 3000 -> hedefi geçti; hedef altı durumu için farklı kontrol:
 Check(m5.IsFinishPending && m5.State.PendingFinish!.WinnerIds.SequenceEqual(new[] { 1 }), "Miras uzatma turu sonunda lider belirlenir");
 
+// Manuel erken bitişte tasfiye yapılmaz; anıda tasfiye dökümü yerine canlı mülk özeti kalır
+var manual = NewEngine(GameMode.Miras, 15, 3000, 2);
+manual.AssignProperty(39, 2);
+var manualMem = manual.EndSession(2);
+Check(manualMem.FinalWealth is null && manualMem.State.Properties.Any(p => p.OwnerId == 2),
+    "Manuel bitişte tasfiye dökümü eklenmez, mülk sahipliği korunur");
+
 // 7. GoToStart kartı bankacıya turu ilerletir
 var g = NewEngine(GameMode.Yildirim, 15, 3000, 2);
 var goStart = GameData.NasipCards.First(c => c.ActionType == CardActionType.GoToStart);

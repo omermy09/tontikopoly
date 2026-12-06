@@ -219,8 +219,7 @@ public class GameEngine
     public SessionMemory EndSession(int? winnerId)
     {
         var ids = winnerId is int id && GetPlayer(id) is not null ? new List<int> { id } : new List<int>();
-        var finalWealth = Rules.ShowsWealth ? GetStandings() : null;
-        return EndSessionInternal(ids, finalWealth);
+        return EndSessionInternal(ids, null);
     }
 
     private SessionMemory EndSessionInternal(List<int> winnerIds, List<WealthBreakdown>? finalWealth)

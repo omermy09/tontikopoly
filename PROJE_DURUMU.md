@@ -2,8 +2,33 @@
 
 > Bu dosya oturumlar arası devamlılık içindir. Her yeni oturumun **ilk işi** bu dosyayı okumaktır. Her önemli işlemden sonra güncellenir.
 
-**Son güncelleme:** 2026-12-01
-**Aşama:** **1–7 bitti.** 7. aşamanın son maddesi (yeni oturumda "önceki fotoğrafları koru / yenile" akışı) tamamlandı ve doğrulandı. Altı headless Edge koşusunda **132/132** (Kartlar+Günlük 19, Geçmiş 31, IndexedDB kalıcılığı 9, fotoğraf + depolama uyarısı 24, kalıcılık + yedek hatırlatıcısı 18, fotoğraf koru/yenile 31), `dotnet build` 0 hata/0 uyarı. Fotoğraf akışı ilk kez gerçek dosyayla test edildi: **yüklenen fotoğraf ekrana yansımıyordu** (düzeltildi) ve **telefon kamerasından gelen 2–5 MB fotoğraflar 300 KB sınırı yüzünden hiç kabul edilmiyordu** (artık otomatik küçültülüyor). Ayrıca depolama yazması başarısız olduğunda artık görünür uyarı var.
+**Son güncelleme:** 2026-12-06
+**Aşama:** **1–7 bitti + Oyun Modları (Yıldırım / Miras) eklendi.** Kurulumda **Klasik · Yıldırım · Miras** seçilebiliyor; her iki yeni modda da tur sayacı bankacının (ilk oyuncunun) Başlangıç geçişiyle ilerliyor ve geri alınabiliyor. Doğrulama: `dotnet build -c Release -warnaserror` **0 hata/0 uyarı**, geçici konsol motor testi **50/50**, headless Chrome (Blazor WASM publish) uçtan uca testi **36/36**. Ayrıntılar aşağıda "Oyun modları (2026-12-06)" bölümünde.
+
+### Oyun modları (2026-12-06)
+
+Kullanıcı isteğiyle mevcut serbest akış **Klasik** mod olarak korundu; yanına süreli **Yıldırım** ve hedefli **Miras** modları eklendi. Yeni klasör/proje açılmadı; `Core/Models` + `Core/Services` ve mevcut Razor bileşenleri genişletildi.
+
+- **Mod seçimi (`SetupScreen`):** Klasik / Yıldırım / Miras. Yıldırım'da hazır **10 / 15 / 20** + serbest tur (`2–99`, varsayılan **15** — herkes eşit sayıda oynar; 3–4 kişide ~30–45 dk). Miras'ta hazır **2.500 / 3.000 / 4.000 TL** + serbest hedef (`1.600–100.000`, varsayılan **3.000 TL**). Oturum sürerken mod değiştirilemez (`SetModeOptions`).
+- **Tur takibi (kullanıcı kararı):** Sıra çubuğu yok. İlk sıradaki oyuncu **bankacı / tur sayacı**dır (`State.FirstPlayerId`). Oyuncu kartındaki **"Başlangıçtan Geçti (+200 TL)"** butonu (`GameEngine.PassStart`) bankacıda **"· Turu İlerlet"**, son turda/hedef aşıldığında **"· Turu Bitir"** olur. Yalnızca bankacının geçişi turu ilerletir; genel hızlı `+200` turu ilerletmez. **"Başlangıç Noktasına İlerle" (`GoToStart`) kartı** da bankacıya uygulanırsa aynı işlem içinde turu ilerletir.
+- **Geri alma:** Geçiş işlemleri undo yığınındadır; `UndoSnapshot.AdvancesRound` ile son işlem tur ilerlettiyse üstteki mod şeridinde ve bitiş modalında **"↶ Geçişi / Son Geçişi Geri Al"** kısayolu çıkar (para + tur + bekleyen tasfiye birlikte geri döner).
+- **Net servet (`WealthCalculator` + `ModeRules` + `WealthBreakdown`):**
+  - Formül: `Net Servet = Bakiye + Mülk değeri + Ev/Konak değeri − İpotek kaldırma bedeli` (küsuratlar `Math.Ceiling` ile yukarı yuvarlanır).
+  - **Yıldırım:** mülk **%75**, ev/konak **%50** (oyundaki satış değeri).
+  - **Miras:** mülk **%80**, ev/konak kademe başına **%125** (50→63, 100→125, 150→188, 200→250 TL; konak = 5 kademe) — inşaatı teşvik eder. Miras'ta **Kamu Fonu'na satış da %80**'dir; **oyun içi ev/konak satış iadesi her modda %50 kalır** (kur-sat ile sınırsız para üretilemez).
+  - Modlu oyunlarda üst oyuncu şeridinde ve Oyuncular sekmesinde canlı **Net Servet** gösterilir; Miras'ta hedef oranı ince ilerleme çubuğuyla görünür.
+- **Bitiş ve eşitlik:**
+  - **Yıldırım:** 1→…→`TargetRounds` (son turda **"Son tur!"** şeridi); bankacı son geçişi yapınca `PendingFinish` hesaplanır.
+  - **Miras:** Hedef tur ortasında aşılınca oyun durmaz, **"Hedef aşıldı — tur sonu bekleniyor"** şeridi çıkar. Bankacı geçişinde (tur sonu) hedefi hâlâ geçenler arasında en yüksek net servet kazanır; kimse hedefte değilse oyun sürer.
+  - `State.PendingFinish` (`ModeFinishSummary`) `GameState` içindedir → **sayfa yenilemeye/JSON'a dayanıklıdır**; açıkken diğer oyun işlemleri kilitlenir (`FinishLock`), yalnızca tasfiye, uzatma veya geri alma yapılabilir.
+  - **Eşitlik:** Tepede eşit net servet varsa **"1 Tur Daha Devam"** (`IsOvertime = true`; sonraki her tur sonunda artık hedef şartı aranmadan tek lider kazanır) veya **"Beraberlikle Tasfiye Et ve Bitir"** seçenekleri çıkar. Beraberlikte `SessionMemory.WinnerId = null`, `WinnerIds` dolu, `WinnerName = "X & Y (Beraberlik)"` olur; eski kayıtlar `EffectiveWinnerIds` ile uyumludur.
+  - **Tasfiye (`LiquidateAndEndSession`):** Tüm mülkler Kamu Fonu'na döner (`OwnerId=null`, yapı/ipotek sıfırlanır), bakiyeler net servet olur, her oyuncunun dökümü günlüğe yazılır. `WealthBreakdown.OwnedPropertyLabels` tasfiye öncesi mülk özetini anıda korur. Üstteki **manuel "Oturumu Bitir"** tasfiye yapmaz ve `FinalWealth` üretmez (anıda canlı mülk özeti kalır).
+- **Ortak UI:** `WealthTable.razor` şeffaf döküm tablosunu hem bitiş modalında hem `GecmisTab` anı detayında basar; anı kartında mod rozeti (`GameModeLabels.Summary`) gösterilir. `GameScreen.SaveMemoryAndResetAsync` manuel bitiş ve tasfiye bitişindeki anı kaydetme/indirme/fotoğraf taşıma tekrarını tek noktada toplar.
+- **Doğrulama:** Sandbox'ta .NET SDK/NuGet erişimi olmadığı için geçici bir GitHub Actions iş akışıyla (`-warnaserror` derleme, `/tmp` altında geçici konsol testi **50/50**, publish + `playwright-core` + headless Chrome uçtan uca **36/36**: mod seçimi, tur ilerletme/geri alma, son tur şeridi, bitiş kilidi, tasfiye + JSON indirme, yenileme kalıcılığı, anı dökümü, Miras hedef/tur sonu/eşitlik/devam, 375 px mobil taşma yok, konsol hatası yok) doğrulandı; geçici doğrulama dosyaları teslimde kaldırıldı.
+
+---
+
+**Önceki kayıt (2026-12-01):** 7. aşamanın son maddesi (yeni oturumda "önceki fotoğrafları koru / yenile" akışı) tamamlandı ve doğrulandı. Altı headless Edge koşusunda **132/132** (Kartlar+Günlük 19, Geçmiş 31, IndexedDB kalıcılığı 9, fotoğraf + depolama uyarısı 24, kalıcılık + yedek hatırlatıcısı 18, fotoğraf koru/yenile 31), `dotnet build` 0 hata/0 uyarı. Fotoğraf akışı ilk kez gerçek dosyayla test edildi: **yüklenen fotoğraf ekrana yansımıyordu** (düzeltildi) ve **telefon kamerasından gelen 2–5 MB fotoğraflar 300 KB sınırı yüzünden hiç kabul edilmiyordu** (artık otomatik küçültülüyor). Ayrıca depolama yazması başarısız olduğunda artık görünür uyarı var.
 
 ### İnceleme düzeltmeleri (2026-12-01)
 
