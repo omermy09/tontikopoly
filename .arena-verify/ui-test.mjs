@@ -69,13 +69,13 @@ try {
 
     await banker.locator('.pass-start-btn').click();
     await ayse.getByRole('button', { name: '+500', exact: true }).click();
-    check(num(await ayse.locator('.net-worth').innerText()).includes('2.000'.replace('.', '')), 'Oyuncu kartinda net servet guncellendi');
+    check(num(await ayse.locator('.net-worth').innerText()).includes('2200'), 'Oyuncu kartinda net servet guncellendi');
 
     await banker.locator('.pass-start-btn').click();
     await page.waitForSelector('.overlay .wealth-table');
     check((await page.locator('.overlay h2').innerText()).includes('Kazanan: Ayse'), 'Bitis modalinda kazanan Ayse');
     check(await banker.locator('.pass-start-btn').isDisabled(), 'Bitis modalinda oyun islemleri kilitli');
-    check(num(await page.locator('.overlay .wealth-table tr.winner td.net').innerText()).includes('2.000'.replace('.', '')), 'Seffaf dokum net serveti 2.000 TL gosteriyor');
+    check(num(await page.locator('.overlay .wealth-table tr.winner td.net').innerText()).includes('2200'), 'Seffaf dokum net serveti 2.200 TL gosteriyor');
 
     await page.locator('.overlay').getByRole('button', { name: /Son Geçişi Geri Al/ }).click();
     check(await page.locator('.overlay').count() === 0, 'Modaldan Son Gecisi Geri Al modali kapatir');
@@ -106,7 +106,7 @@ try {
     await page.getByRole('button', { name: 'Detayı Aç' }).first().click();
     check((await page.locator('.memory-card').first().innerText()).includes('Yıldırım'), 'Ani kartinda mod rozeti (Yildirim) gorunur');
     check(await page.locator('.memory-card .wealth-table').count() === 1, 'Ani detayinda servet dokum tablosu gorunur');
-    check(num(await page.locator('.memory-card .wealth-table tr.winner td.net').innerText()).includes('2.000'.replace('.', '')), 'Ani detayinda kazanan net serveti 2.000 TL');
+    check(num(await page.locator('.memory-card .wealth-table tr.winner td.net').innerText()).includes('2200'), 'Ani detayinda kazanan net serveti 2.200 TL');
     await page.locator('.tab-btn').filter({ hasText: 'Oyuncular' }).click();
 
     const mBanker = page.locator('.player-panel').filter({ has: page.locator('.pass-start-btn.primary') });
