@@ -130,9 +130,11 @@ else
 
     // Açık (uygulanmamış) kart varken yeni kart çekilirse önceki kart kaybolurdu;
     // panel kapanana kadar deste kilitlidir.
-    private bool CanDraw => State.IsSessionStarted && Players.Count > 0 && DrawnCard is null;
+    private bool CanDraw =>
+        State.IsSessionStarted && !Engine.IsFinishPending && Players.Count > 0 && DrawnCard is null;
 
     private bool CanApply =>
+        !Engine.IsFinishPending &&
         DrawnCard is not null &&
         Engine.GetPlayer(_playerId) is not null &&
         Preview.AppliesInApp;

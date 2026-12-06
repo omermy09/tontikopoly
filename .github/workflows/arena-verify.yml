@@ -1,0 +1,28 @@
+name: Arena Gecici Dogrulama
+
+on:
+  push:
+    branches: [arena/bafa5268-tontikopoly]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: .NET 10 kur
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Derleme (uyarılar hata sayılır)
+        run: dotnet build TontikMonopoly.sln -c Release -warnaserror
+
+      - name: Mod motor testleri
+        run: |
+          mkdir -p /tmp/mode-tests
+          cd /tmp/mode-tests
+          dotnet new console --framework net10.0 --force
+          dotnet add reference "$GITHUB_WORKSPACE/src/TontikMonopoly.Core/TontikMonopoly.Core.csproj"
+          cp "$GITHUB_WORKSPACE/.arena-verify/ModeTests.cs" Program.cs
+          dotnet run -c Release

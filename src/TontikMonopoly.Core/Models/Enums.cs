@@ -22,6 +22,13 @@ public enum PropertyType
     OzelKare
 }
 
+public enum GameMode
+{
+    Klasik,
+    Yildirim,
+    Miras
+}
+
 public enum CardType
 {
     Nasip,
@@ -66,7 +73,10 @@ public enum GameActionType
     KodesExit,
     KodesFine,
     Bankruptcy,
-    Undo
+    Undo,
+    PassStart,
+    OvertimeStarted,
+    ModeFinished
 }
 
 public enum RentModifier
