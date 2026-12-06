@@ -25,4 +25,6 @@ jobs:
           dotnet new console --framework net10.0 --force
           dotnet add reference "$GITHUB_WORKSPACE/src/TontikMonopoly.Core/TontikMonopoly.Core.csproj"
           cp "$GITHUB_WORKSPACE/.arena-verify/ModeTests.cs" Program.cs
-          dotnet run -c Release
+          dotnet run -c Release > /tmp/test-out.txt 2>&1 || true
+          grep -E '^FAIL:|^SONUÇ:|error |Exception' /tmp/test-out.txt | sed 's/^/::error::/' || true
+          if ! grep -q '^SONUÇ: .* 0 başarısız' /tmp/test-out.txt; then exit 1; fi
