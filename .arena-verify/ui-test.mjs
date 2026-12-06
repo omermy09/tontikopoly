@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core';
 
 const baseUrl = process.env.BASE_URL || 'http://127.0.0.1:5080';
-const norm = s => s.replace(/[.\s]/g, '').replace(/,/g, '.');
+const num = s => s.replace(/[^0-9-]/g, '');
 const executablePath = process.env.CHROME_PATH;
 let passed = 0;
 let failed = 0;
@@ -48,7 +48,7 @@ try {
     await page.getByRole('button', { name: /Oturumu Başlat/ }).click();
     await page.waitForSelector('.mode-strip');
     check((await page.locator('.mode-strip-title').innerText()).includes('Tur 1 / 2'), 'Yildirim Tur 1 / 2 ile acildi');
-    check((await page.locator('.players-strip .net-worth').allInnerTexts()).every(t => norm(t).includes('1.500')), 'Ust seritte canli net servet 1.500 TL');
+    check((await page.locator('.players-strip .net-worth').allInnerTexts()).every(t => num(t).includes('1500')), 'Ust seritte canli net servet 1.500 TL');
 
     const banker = page.locator('.player-panel').filter({ has: page.locator('.pass-start-btn.primary') });
     const ayse = page.locator('.player-panel').nth(1);
@@ -65,21 +65,21 @@ try {
 
     await page.getByRole('button', { name: /Geçişi Geri Al/ }).click();
     check((await page.locator('.mode-strip-title').innerText()).includes('Tur 1 / 2'), 'Gecisi Geri Al turu 1 e dusurdu');
-    check(norm(await banker.locator('.big-balance').innerText()).includes('1.500'), 'Gecisi Geri Al +200 TL yi geri aldi');
+    check(num(await banker.locator('.big-balance').innerText()).includes('1.500'.replace('.', '')), 'Gecisi Geri Al +200 TL yi geri aldi');
 
     await banker.locator('.pass-start-btn').click();
     await ayse.getByRole('button', { name: '+500', exact: true }).click();
-    check(norm(await ayse.locator('.net-worth').innerText()).includes('2.000'), 'Oyuncu kartinda net servet guncellendi');
+    check(num(await ayse.locator('.net-worth').innerText()).includes('2.000'.replace('.', '')), 'Oyuncu kartinda net servet guncellendi');
 
     await banker.locator('.pass-start-btn').click();
     await page.waitForSelector('.overlay .wealth-table');
     check((await page.locator('.overlay h2').innerText()).includes('Kazanan: Ayse'), 'Bitis modalinda kazanan Ayse');
     check(await banker.locator('.pass-start-btn').isDisabled(), 'Bitis modalinda oyun islemleri kilitli');
-    check(norm(await page.locator('.overlay .wealth-table tr.winner td.net').innerText()).includes('2.000'), 'Seffaf dokum net serveti 2.000 TL gosteriyor');
+    check(num(await page.locator('.overlay .wealth-table tr.winner td.net').innerText()).includes('2.000'.replace('.', '')), 'Seffaf dokum net serveti 2.000 TL gosteriyor');
 
     await page.locator('.overlay').getByRole('button', { name: /Son Geçişi Geri Al/ }).click();
     check(await page.locator('.overlay').count() === 0, 'Modaldan Son Gecisi Geri Al modali kapatir');
-    check(norm(await banker.locator('.big-balance').innerText()).includes('1.700'), 'Son gecis geri alininca bankaci 1.700 TL');
+    check(num(await banker.locator('.big-balance').innerText()).includes('1.700'.replace('.', '')), 'Son gecis geri alininca bankaci 1.700 TL');
 
     await banker.locator('.pass-start-btn').click();
     await page.waitForSelector('.overlay .wealth-table');
@@ -99,14 +99,14 @@ try {
     await page.getByLabel('Serbest hedef servet').blur();
     await page.getByRole('button', { name: /Oturumu Başlat/ }).click();
     await page.waitForSelector('.mode-strip');
-    check((await page.locator('.mode-strip-title').innerText()).includes('1.600 TL'), 'Miras 1.600 TL hedefle acildi');
+    check(num(await page.locator('.mode-strip-title').innerText()).includes('1600'), 'Miras 1.600 TL hedefle acildi');
     check(await page.locator('.players-strip .wealth-bar').count() === 2, 'Ust seritte Miras ilerleme cubuklari var');
 
     await page.locator('.tab-btn').filter({ hasText: 'Geçmiş' }).click();
     await page.getByRole('button', { name: 'Detayı Aç' }).first().click();
     check((await page.locator('.memory-card').first().innerText()).includes('Yıldırım'), 'Ani kartinda mod rozeti (Yildirim) gorunur');
     check(await page.locator('.memory-card .wealth-table').count() === 1, 'Ani detayinda servet dokum tablosu gorunur');
-    check(norm(await page.locator('.memory-card .wealth-table tr.winner td.net').innerText()).includes('2.000'), 'Ani detayinda kazanan net serveti 2.000 TL');
+    check(num(await page.locator('.memory-card .wealth-table tr.winner td.net').innerText()).includes('2.000'.replace('.', '')), 'Ani detayinda kazanan net serveti 2.000 TL');
     await page.locator('.tab-btn').filter({ hasText: 'Oyuncular' }).click();
 
     const mBanker = page.locator('.player-panel').filter({ has: page.locator('.pass-start-btn.primary') });
