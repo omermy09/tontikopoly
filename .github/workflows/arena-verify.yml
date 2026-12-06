@@ -28,3 +28,29 @@ jobs:
           dotnet run -c Release > /tmp/test-out.txt 2>&1 || true
           grep -E '^FAIL:|^SONUÇ:|error |Exception' /tmp/test-out.txt | sed 's/^/::error::/' || true
           if ! grep -q '^SONUÇ: .* 0 başarısız' /tmp/test-out.txt; then exit 1; fi
+
+      - name: Web publish + headless Chrome uçtan uca test
+        run: |
+          dotnet publish src/TontikMonopoly.Web/TontikMonopoly.Web.csproj -c Release -o /tmp/tontik-pub --nologo > /tmp/publish.log 2>&1 || { sed 's/^/::error::/' /tmp/publish.log; exit 1; }
+          python3 - <<'PY' > /tmp/http.log 2>&1 &
+          import http.server, functools
+          class Handler(http.server.SimpleHTTPRequestHandler):
+              extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, '.wasm': 'application/wasm', '.js': 'text/javascript', '.mjs': 'text/javascript'}
+              def log_message(self, *args): pass
+          http.server.ThreadingHTTPServer(('127.0.0.1', 5080), functools.partial(Handler, directory='/tmp/tontik-pub/wwwroot')).serve_forever()
+          PY
+          SERVER_PID=$!
+          sleep 1
+          mkdir -p /tmp/ui-tests
+          cd /tmp/ui-tests
+          npm init -y > /dev/null
+          npm install playwright-core --silent
+          cp "$GITHUB_WORKSPACE/.arena-verify/ui-test.mjs" ./ui-test.mjs
+          CHROME_BIN=$(which google-chrome || which chromium || which chromium-browser)
+          CHROME_PATH="$CHROME_BIN" BASE_URL="http://127.0.0.1:5080" node ui-test.mjs > /tmp/ui-out.txt 2>&1 || true
+          kill $SERVER_PID || true
+          grep -E '^FAIL:|^SONUÇ:' /tmp/ui-out.txt | sed 's/^/::error::/' || true
+          if ! grep -q '^SONUÇ: .* 0 başarısız' /tmp/ui-out.txt; then
+            grep -E 'PASS:|error|Error' /tmp/ui-out.txt | tail -n 40 | sed 's/^/::notice::/' || true
+            exit 1
+          fi

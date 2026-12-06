@@ -166,13 +166,16 @@ m3.TransferMoney(2, 1, 300);          // Ayse 2800 (<3000), Bankaci 1800
 m3.PassStart(1);                      // Bankaci 2000, kimse >=3000 değil
 Check(!m3.IsFinishPending && m3.State.CurrentRound == 2, "Tur sonunda hedefin altına düşüldüyse oyun sürer");
 
-// Miras uzatmada artık hedef şartı aranmaz, tek lider kazanır
+// İki oyuncu da hedefi geçerse tur sonunda daha yüksek net servet kazanır
 var m4 = NewEngine(GameMode.Miras, 15, 3000, 2);
-m4.BankTransaction(1, 1500, "esit");
-m4.BankTransaction(2, 1500, "esit"); // ikisi de 3000
-m4.PassStart(2);
-m4.PassStart(1); // Bankaci 3200, Ayse 3000 -> tek kazanan Bankaci; eşitlik için önce Ayse'ye de geçiş yerine denge kuralım
-Check(m4.IsFinishPending && m4.State.PendingFinish!.WinnerIds.SequenceEqual(new[] { 1 }), "Miras tur sonunda daha yüksek net servet kazanır");
+m4.BankTransaction(1, 1500, "hedef1"); // Bankaci 3000
+m4.BankTransaction(2, 1400, "hedef2"); // Ayse 2900
+m4.PassStart(2);                       // Ayse 3100 (tur bitmez)
+m4.PassStart(1);                       // Bankaci 3200, Ayse 3100
+Check(m4.IsFinishPending && !m4.State.PendingFinish!.IsTie && m4.State.PendingFinish!.WinnerIds.SequenceEqual(new[] { 1 }),
+    "Miras tur sonunda daha yüksek net servet kazanır");
+
+// Miras uzatmada artık hedef şartı aranmaz, tek lider kazanır
 
 var m5 = NewEngine(GameMode.Miras, 15, 3000, 2);
 m5.BankTransaction(1, 1300, "esit"); // 2800
