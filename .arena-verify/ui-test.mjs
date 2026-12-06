@@ -51,7 +51,8 @@ try {
     check((await page.locator('.players-strip .net-worth').allInnerTexts()).every(t => norm(t).includes('1.500')), 'Ust seritte canli net servet 1.500 TL');
 
     const banker = page.locator('.player-panel').filter({ has: page.locator('.pass-start-btn.primary') });
-    const ayse = page.locator('.player-panel').filter({ has: page.locator('input.name-input[value="Ayse"]') });
+    const ayse = page.locator('.player-panel').nth(1);
+    check(await ayse.locator('input.name-input').inputValue() === 'Ayse', 'Ikinci oyuncu karti Ayse');
 
     check((await banker.locator('.pass-start-btn').innerText()).includes('Turu İlerlet'), 'Bankaci gecis butonu Turu Ilerlet diyor');
     await ayse.locator('.pass-start-btn').click();
@@ -109,7 +110,7 @@ try {
     await page.locator('.tab-btn').filter({ hasText: 'Oyuncular' }).click();
 
     const mBanker = page.locator('.player-panel').filter({ has: page.locator('.pass-start-btn.primary') });
-    const mAyse = page.locator('.player-panel').filter({ has: page.locator('input.name-input[value="Ayse"]') });
+    const mAyse = page.locator('.player-panel').nth(1);
 
     await mAyse.getByRole('button', { name: '+200', exact: true }).click();
     check((await page.locator('.mode-strip-note').innerText()).includes('Hedef aşıldı'), 'Miras hedef asildi seridi cikti');
