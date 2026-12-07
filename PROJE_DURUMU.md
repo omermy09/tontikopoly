@@ -3,7 +3,16 @@
 > Bu dosya oturumlar arası devamlılık içindir. Her yeni oturumun **ilk işi** bu dosyayı okumaktır. Her önemli işlemden sonra güncellenir.
 
 **Son güncelleme:** 2026-12-06
-**Aşama:** **1–7 bitti + Oyun Modları (Yıldırım / Miras) eklendi.** Kurulumda **Klasik · Yıldırım · Miras** seçilebiliyor; her iki yeni modda da tur sayacı bankacının (ilk oyuncunun) Başlangıç geçişiyle ilerliyor ve geri alınabiliyor. Doğrulama: `dotnet build -c Release -warnaserror` **0 hata/0 uyarı**, geçici konsol motor testi **50/50**, headless Chrome (Blazor WASM publish) uçtan uca testi **36/36**. Ayrıntılar aşağıda "Oyun modları (2026-12-06)" bölümünde.
+**Aşama:** **1–7 bitti + Oyun Modları (Yıldırım / Miras) + masaüstü yerleşim ve CSS önbellek düzeltmesi.** Kurulumda **Klasik · Yıldırım · Miras** seçilebiliyor; her iki yeni modda da tur sayacı bankacının (ilk oyuncunun) Başlangıç geçişiyle ilerliyor ve geri alınabiliyor. Doğrulama: `dotnet build -c Release -warnaserror` **0 hata/0 uyarı**, geçici konsol motor testi **50/50**, headless Chrome uçtan uca **36/36** + 11 genişlikte (320–1920 px) yerleşim/stil denetimi **189/189**. Ayrıntılar aşağıda.
+
+### Masaüstü taşma + eski CSS önbelleği düzeltmesi (2026-12-06)
+
+Canlı sitede tam ekranda oyuncu kartı butonlarının (`Başlangıçtan Geçti`, `+10…+500`, `Çıkış Kartı Ver`) kartın sağından taşması ve kurulumdaki mod butonlarının ham görünmesi iki ayrı kök nedenden çıktı:
+
+1. **Grid örtük minimum genişliği (tam ekranda ~1000–1400 px):** `.player-grid` 3 sütuna düştüğünde kart ~310–370 px oluyor. `.player-panel` (`display: grid`) örtük sütunu `auto` min-content ile boyutlandığı için kırılmaz en uzun buton (`white-space: nowrap` geçiş butonu) iç sütunu karttan genişletiyor; `width:100%` satırların tamamı sağdan taşıyordu. Yarım ekranda 2/1 sütuna düşüp kart genişlediği için görünmüyordu. Çözüm: `.player-panel`, `.quick-row`, `.action-grid(.two-col)` sütunları `minmax(0, 1fr)` yapıldı; `.player-panel`/`.player-panel-head`/`.name-input` `min-width: 0`; `.btn` `max-width: 100%`; `.action-grid .btn` `white-space: normal` ve iki sütunda dar yatay dolgu; `.player-grid`/`.form-grid` `minmax(min(100%, …), 1fr)`; üst şerit `minmax(240px, 1fr)`.
+2. **Tarayıcıda eski `app.css`:** `index.html` içindeki `css/app.css` bağlantısında sürüm/parmak izi yoktu; Blazor DLL'leri parmak izli olduğundan hemen yenilenirken CSS eski önbellekten gelebiliyordu (mod seçicileri ham buton, `Net Servet` büyük stilsiz yazı, bankacı rozeti eski turkuaz renkteydi). Çözüm: `.github/workflows/deploy.yml` içine publish sonrası `app.css` SHA-256 kısa özetiyle `href="css/app.css?v=<12-hex>"` yazan adım eklendi (`404.html` bu işlemden sonra kopyalanıyor). Her yayında CSS önbelleği kendiliğinden kırılır.
+3. **Küçük görsel iyileştirme:** `.mode-option` için `appearance: none`, hover ve `focus-visible` durumları eklendi.
+4. **Doğrulama:** Önceki taşma kontrolü yalnızca 375 px mobilde yapıldığı için bu durum kaçmıştı. Yeni `layout-audit` (metin/kültür bağımsız, piksel ve `getComputedStyle` tabanlı) **189/189**: 1920/1440/1280/1152/1080/1024/900/768/700/390/320 px; kurulumda 3 mod; 24 karakterli uzun isimlerle 3 oyunculu Miras ve 6 oyunculu Yıldırım; her `.player-panel` için `scrollWidth <= clientWidth` ve her buton/input'un sağ kenarı ≤ kart sağ kenarı; Emlak modalı/Kartlar/Günlük 1280/1080/768 px; `.net-worth` 12.16 px, `.banker-badge` `--warn`, `.mode-option` `border-radius: 14px` ve aktif arka plan farkı doğrulandı. Geçici doğrulama araçları ve geçici Actions koşuları teslimde silindi.
 
 ### Oyun modları (2026-12-06)
 
