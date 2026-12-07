@@ -31,8 +31,10 @@ async function setupAudit(width) {
     await page.setViewportSize({ width, height: 900 });
     for (const mode of ['Klasik', 'Yıldırım', 'Miras']) {
         await page.getByRole('radio', { name: mode, exact: true }).click();
+        await page.waitForTimeout(200);
         const res = await page.evaluate(() => {
             const opt = document.querySelector('.mode-option');
+            const inactive = document.querySelector('.mode-option:not(.active)');
             const active = document.querySelector('.mode-option.active');
             const opts = document.querySelector('.mode-options');
             const panel = document.querySelector('.setup-panel');
@@ -49,7 +51,7 @@ async function setupAudit(width) {
                 radius: cs.borderRadius,
                 appearance: cs.appearance,
                 activeBg: getComputedStyle(active).backgroundColor,
-                inactiveBg: cs.backgroundColor,
+                inactiveBg: getComputedStyle(inactive).backgroundColor,
                 customWidth: customInput ? customInput.getBoundingClientRect().width : 0,
                 overflowChild,
                 panelScroll: panel.scrollWidth - panel.clientWidth
