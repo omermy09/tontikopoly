@@ -153,7 +153,7 @@ try {
         await page.locator('.prop-button').first().click();
         await page.waitForSelector('.overlay .modal');
         await pageNoOverflow(`Emlak modal ${w}px`);
-        await page.getByRole('button', { name: 'Kapat', exact: true }).click();
+        await page.locator('.overlay').getByRole('button', { name: 'Kapat', exact: true }).click();
         await page.locator('.tab-btn').filter({ hasText: 'Kartlar' }).click();
         await pageNoOverflow(`Kartlar ${w}px`);
         await page.locator('.tab-btn').filter({ hasText: 'Günlük' }).click();
