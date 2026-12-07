@@ -28,6 +28,21 @@ jobs:
       - name: Yayınla
         run: dotnet publish src/TontikMonopoly.Web/TontikMonopoly.Web.csproj -c Release -o publish
 
+      - name: CSS önbellek kırıcı (içerik parmak izi)
+        run: |
+          python3 - <<'PY'
+          import hashlib, pathlib
+          root = pathlib.Path('publish/wwwroot')
+          css = root / 'css' / 'app.css'
+          digest = hashlib.sha256(css.read_bytes()).hexdigest()[:12]
+          index = root / 'index.html'
+          html = index.read_text(encoding='utf-8')
+          old = 'href="css/app.css"'
+          assert old in html, 'app.css bağlantısı bulunamadı'
+          index.write_text(html.replace(old, f'href="css/app.css?v={digest}"', 1), encoding='utf-8')
+          print(f'app.css?v={digest}')
+          PY
+
       - name: Bilinmeyen yollar için SPA yedeği
         run: cp publish/wwwroot/index.html publish/wwwroot/404.html
 
