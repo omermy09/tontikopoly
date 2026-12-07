@@ -148,7 +148,7 @@ try {
 
     // 4) Emlak detay modalı + diğer sekmeler masaüstü ve tablette
     for (const w of [1280, 1080, 768]) {
-        await page.setViewportSize({ width, height: 900 });
+        await page.setViewportSize({ width: w, height: 900 });
         await page.locator('.tab-btn').filter({ hasText: 'Emlak' }).click();
         await page.locator('.prop-button').first().click();
         await page.waitForSelector('.overlay .modal');
