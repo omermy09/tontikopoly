@@ -22,17 +22,67 @@
     <p class="message @(_messageIsError ? "error" : "ok")">@_message</p>
 }
 
+@if (Engine.Rules.TracksRounds)
+{
+    <section class="mode-strip @(ModeAlertText is not null ? "alerting" : "")" aria-live="polite">
+        <div class="mode-strip-top">
+            <div class="mode-strip-title">
+                <span class="badge mode-badge">@Engine.Rules.Name</span>
+                @if (Engine.Rules.HasRoundLimit)
+                {
+                    <strong>@(State.IsOvertime ? $"Uzatma · Tur {State.CurrentRound}" : $"Tur {Math.Min(State.CurrentRound, State.TargetRounds)} / {State.TargetRounds}")</strong>
+                }
+                else
+                {
+                    <strong>Tur @State.CurrentRound <span class="muted small">· Hedef @State.TargetWealth.ToString("N0") TL</span></strong>
+                }
+            </div>
+            @if (Engine.CanUndoRoundAdvance && !Engine.IsFinishPending)
+            {
+                <button class="btn ghost small-btn" type="button" title="@LastUndoText" @onclick="UndoRoundAdvance">
+                    ↶ Geçişi Geri Al
+                </button>
+            }
+        </div>
+
+        @if (Engine.Rules.HasRoundLimit)
+        {
+            <div class="mode-progress" role="progressbar" aria-valuemin="0" aria-valuemax="@State.TargetRounds"
+                 aria-valuenow="@CompletedRounds" aria-label="Tur ilerlemesi">
+                <span style="width:@RoundProgressPercent%"></span>
+            </div>
+        }
+
+        <p class="mode-strip-note @(ModeAlertText is not null ? "warn" : "")">@(ModeAlertText ?? ModeInfoText)</p>
+    </section>
+}
+
 <section class="players-strip">
     @for (int i = 0; i < State.Players.Count; i++)
     {
         var player = State.Players[i];
+        var wealth = WealthOf(player.Id);
         <article class="player-card @(player.IsBankrupt ? "bankrupt" : "")">
             <PlayerAvatar PlayerId="@player.Id" Name="@player.Name" Accent="@UiPalette.AccentAt(i)" />
             <div class="player-meta">
                 <strong>@player.Name</strong>
                 <span class="balance">@player.Balance.ToString("N0") TL</span>
+                @if (wealth is not null)
+                {
+                    <span class="net-worth" title="Net servet: nakit + mülk + ev/konak − ipotek kaldırma bedeli">
+                        Servet: @wealth.NetWealth.ToString("N0") TL@(Engine.Rules.HasWealthTarget ? $" / {State.TargetWealth:N0}" : "")
+                    </span>
+                    @if (Engine.Rules.HasWealthTarget)
+                    {
+                        <span class="wealth-bar"><span style="width:@WealthPercent(wealth.NetWealth)%"></span></span>
+                    }
+                }
             </div>
             <div class="badges">
+                @if (player.Id == Engine.BankerPlayerId && Engine.Rules.TracksRounds)
+                {
+                    <span class="badge banker-badge" title="Bankacı: Başlangıçtan geçişi turu ilerletir">Tur sayacı</span>
+                }
                 @if (player.IsInKodes)
                 {
                     <span class="badge danger">Kodes</span>
@@ -92,7 +142,51 @@
     }
 </div>
 
-@if (_showEnd)
+@if (State.PendingFinish is { } finish)
+{
+    <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="finish-title">
+        <div class="modal wide">
+            <p class="eyebrow">@Engine.Rules.Name · @finish.Reason</p>
+            <h2 id="finish-title">@(finish.IsTie ? "Tepede Eşitlik Var" : $"Kazanan: {WinnerNames(finish)}")</h2>
+
+            @if (_message is not null)
+            {
+                <p class="message @(_messageIsError ? "error" : "ok")">@_message</p>
+            }
+
+            <p class="muted">
+                @if (finish.IsTie)
+                {
+                    <span>Tur sonunda en yüksek net servet (@TopWealth(finish).ToString("N0") TL) birden fazla oyuncuda eşit. Bir tur uzatabilir veya beraberlikle tasfiye edip bitirebilirsiniz.</span>
+                }
+                else
+                {
+                    <span>Tüm mülkler ve ev/konaklar aşağıdaki değerlerle Kamu Fonu'na çevrilir, bakiyeler net servet olur ve oturum anılara kaydedilir.</span>
+                }
+            </p>
+
+            <div class="modal-section">
+                <h3>Servet Dökümü</h3>
+                <WealthTable Standings="finish.Standings" WinnerIds="finish.WinnerIds" />
+            </div>
+
+            <div class="modal-actions">
+                @if (Engine.CanUndoRoundAdvance)
+                {
+                    <button class="btn ghost" type="button" title="@LastUndoText" @onclick="UndoRoundAdvance">↶ Son Geçişi Geri Al</button>
+                }
+                @if (finish.IsTie)
+                {
+                    <button class="btn ghost" type="button" @onclick="ContinueOvertime">1 Tur Daha Devam</button>
+                }
+                <button class="btn primary" type="button" disabled="@_savingFinish" @onclick="FinishModeSessionAsync">
+                    @(_savingFinish ? "Kaydediliyor…" : finish.IsTie ? "Beraberlikle Tasfiye Et ve Bitir" : "Tasfiye Et ve Oturumu Bitir")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+else if (_showEnd)
 {
     <div class="overlay" role="dialog" aria-modal="true">
         <div class="modal">
@@ -122,21 +216,73 @@
 @code {
     private string _tab = "oyuncular";
     private bool _showEnd;
+    private bool _savingFinish;
     private int _winnerId;
     private string? _message;
     private bool _messageIsError;
+    private Dictionary<int, WealthBreakdown> _wealthByPlayer = new();
 
     private GameEngine Engine => Session.Engine;
     private GameState State => Engine.State;
     private int OwnedCount => State.Properties.Count(p => p.HasOwner);
+    private string BankerName => Engine.GetPlayer(Engine.BankerPlayerId)?.Name ?? "Bankacı";
+    private string LastUndoText => Engine.UndoDescriptions.FirstOrDefault() ?? "Son işlemi geri al";
+
+    private int CompletedRounds => State.PendingFinish is not null
+        ? State.PendingFinish.CompletedRound
+        : Math.Clamp(State.CurrentRound - 1, 0, State.TargetRounds);
+
+    private int RoundProgressPercent => State.IsOvertime
+        ? 100
+        : (int)Math.Round(CompletedRounds * 100.0 / Math.Max(1, State.TargetRounds));
+
+    private bool HasReachedTarget =>
+        Engine.Rules.HasWealthTarget && !State.IsOvertime &&
+        _wealthByPlayer.Values.Any(w => w.NetWealth >= State.TargetWealth);
+
+    private string? ModeAlertText
+    {
+        get
+        {
+            if (Engine.IsFinalRound)
+                return "Son tur! Bu turun sonunda tüm varlıklar oyundaki satış değeriyle sayılır.";
+            if (State.IsOvertime)
+                return $"Uzatma turu! {BankerName} Başlangıçtan geçtiğinde tek lider oyunu kazanır.";
+            if (HasReachedTarget)
+                return $"Hedef aşıldı — tur sonu bekleniyor. {BankerName} Başlangıçtan geçtiğinde hedefi geçenler arasında en yüksek net servet kazanır.";
+            return null;
+        }
+    }
+
+    private string ModeInfoText => Engine.Rules.HasWealthTarget
+        ? $"Net servet = nakit + mülk (%{Engine.Rules.PropertyValuePercent}) + ev/konak (%{Engine.Rules.StructureWealthPercent}) − ipotek kaldırma. Tur, {BankerName} Başlangıçtan geçince ilerler."
+        : $"Tur, {BankerName} Başlangıçtan geçtiğinde (+200 TL) birer birer ilerler.";
 
     protected override void OnInitialized()
     {
+        RefreshWealth();
         Session.Changed += OnSessionChanged;
         History.Changed += OnHistoryChanged;
     }
 
-    private void OnSessionChanged() => InvokeAsync(StateHasChanged);
+    private void RefreshWealth()
+    {
+        _wealthByPlayer = Engine.Rules.ShowsWealth
+            ? Engine.GetStandings().ToDictionary(w => w.PlayerId)
+            : new Dictionary<int, WealthBreakdown>();
+    }
+
+    private WealthBreakdown? WealthOf(int playerId) =>
+        _wealthByPlayer.TryGetValue(playerId, out var wealth) ? wealth : null;
+
+    private int WealthPercent(int netWealth) =>
+        netWealth <= 0 ? 0 : (int)Math.Clamp(Math.Round(netWealth * 100.0 / Math.Max(1, State.TargetWealth)), 0, 100);
+
+    private void OnSessionChanged() => InvokeAsync(() =>
+    {
+        RefreshWealth();
+        StateHasChanged();
+    });
 
     private void OnHistoryChanged() => InvokeAsync(StateHasChanged);
 
@@ -150,16 +296,59 @@
 
     private void OpenEndDialog()
     {
+        if (Engine.IsFinishPending)
+            return;
+
         _showEnd = true;
-        _winnerId = 0;
+        _winnerId = Engine.Rules.ShowsWealth
+            ? Engine.GetStandings().FirstOrDefault()?.PlayerId ?? 0
+            : 0;
     }
 
     private void CloseEndDialog() => _showEnd = false;
+
+    private void UndoRoundAdvance()
+    {
+        var result = Engine.UndoLast();
+        _message = result.Message;
+        _messageIsError = !result.Success;
+    }
+
+    private void ContinueOvertime()
+    {
+        var result = Engine.ContinueAfterTie();
+        _message = result.Message;
+        _messageIsError = !result.Success;
+    }
+
+    private async Task FinishModeSessionAsync()
+    {
+        if (_savingFinish)
+            return;
+
+        _savingFinish = true;
+        try
+        {
+            var memory = Engine.LiquidateAndEndSession();
+            if (memory is not null)
+                await SaveMemoryAndResetAsync(memory);
+        }
+        finally
+        {
+            _savingFinish = false;
+        }
+    }
 
     private async Task EndSessionAsync()
     {
         int? winnerId = _winnerId == 0 ? null : _winnerId;
         var memory = Engine.EndSession(winnerId);
+        _showEnd = false;
+        await SaveMemoryAndResetAsync(memory);
+    }
+
+    private async Task SaveMemoryAndResetAsync(SessionMemory memory)
+    {
         memory.Photos = new Dictionary<int, string>(Photos.Snapshot());
 
         await History.AddAsync(memory);
@@ -176,7 +365,6 @@
         Session.Announcement = $"Oturum anılara kaydedildi, anı dosyası indirildi. Geçmiş sekmesinde {History.Memories.Count} anı var.";
 
         Engine.PrepareNewSession();
-        _showEnd = false;
         _tab = "gecmis";
     }
 
@@ -189,8 +377,7 @@
         await Photos.MarkCarriedOverAsync();
         Engine.PrepareNewSession();
         _tab = "oyuncular";
-        _message = "Yeni oturum için oyuncuları ve fotoğrafları düzenleyin.";
-        _messageIsError = false;
+        _message = null;
     }
 
     private Task ExportAsync() => Exporter.ExportSessionAsync();
@@ -256,6 +443,12 @@
             SetError("Dosya okunamadı.");
         }
     }
+
+    private static string WinnerNames(ModeFinishSummary finish) =>
+        string.Join(" & ", finish.Standings.Where(s => finish.WinnerIds.Contains(s.PlayerId)).Select(s => s.PlayerName));
+
+    private static int TopWealth(ModeFinishSummary finish) =>
+        finish.Standings.Where(s => finish.WinnerIds.Contains(s.PlayerId)).Select(s => s.NetWealth).FirstOrDefault();
 
     private void SetError(string message)
     {

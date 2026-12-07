@@ -76,7 +76,7 @@ public class GameSession
         var applied = _appliedCards[index];
         _appliedCards.RemoveAt(index);
 
-        if (!State.IsSessionStarted || PendingCard is not null)
+        if (!State.IsSessionStarted || PendingCard is not null || State.PendingFinish is not null)
             return;
 
         // Kart desteye döndüyse çekiliş de geri alınmıştır; panel açılmaz.
@@ -188,8 +188,8 @@ public class GameSession
 
     private void HandleStateChanged()
     {
-        // Oturum sıfırlandıysa ya da yeni kayıt yüklendiyse bekleyen kart geçersizdir.
-        if (!State.IsSessionStarted)
+        // Oturum sıfırlandıysa, yeni kayıt yüklendiyse ya da mod tasfiye bekliyorsa bekleyen kart geçersizdir.
+        if (!State.IsSessionStarted || State.PendingFinish is not null)
             PendingCard = null;
 
         // Çekiliş geri alındıysa kart desteye döner; paneldeki kart artık "destede olan"

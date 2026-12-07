@@ -36,11 +36,27 @@ public class GameEngine
     /// <summary>Masada dağıtılacak çıkış kartı kaldı mı (toplam kart sayısı GameData'da).</summary>
     public bool CanGrantKodesExitCard => KodesExitCardsHeld < GameData.KodesExitCardTotal;
 
+    public ModeRuleSet Rules => ModeRules.For(State.Mode);
+
+    /// <summary>Tur sonunda bitiş kararı bekleniyor; tasfiye/uzatma veya geri alma dışında işlem kilitlidir.</summary>
+    public bool IsFinishPending => State.PendingFinish is not null;
+
+    public bool IsFinalRound =>
+        Rules.HasRoundLimit && !State.IsOvertime && State.CurrentRound >= State.TargetRounds;
+
+    public int BankerPlayerId =>
+        State.FirstPlayerId != 0 ? State.FirstPlayerId : State.Players.FirstOrDefault()?.Id ?? 0;
+
+    /// <summary>Son geri alınabilir işlem turu ilerleten bir geçiş mi (yanlış basılan turu tek dokunuşla geri almak için).</summary>
+    public bool CanUndoRoundAdvance => _undoStack.Count > 0 && _undoStack[^1].AdvancesRound;
+
+    private const string FinishPendingMessage = "Tur tamamlandı; önce tasfiye/uzatma kararı verin veya son geçişi geri alın.";
+
     /// <summary>Geri alınabilir işlemler; en sondaki işlem ilk sıradadır.</summary>
     public IReadOnlyList<string> UndoDescriptions =>
         _undoStack.AsEnumerable().Reverse().Select(u => u.Description).ToList();
 
-    private sealed record UndoSnapshot(string Description, string StateJson);
+    private sealed record UndoSnapshot(string Description, string StateJson, bool AdvancesRound = false);
 
     #region Oturum
 
@@ -61,10 +77,32 @@ public class GameEngine
         if (State.KamuFonuDeck.Count == 0)
             State.KamuFonuDeck = CreateShuffledDeck(GameData.KamuFonuCards);
 
+        if (State.CurrentRound < 1)
+            State.CurrentRound = 1;
+        if (State.TargetRounds < GameData.YildirimMinRounds)
+            State.TargetRounds = GameData.YildirimDefaultRounds;
+        if (State.TargetWealth < GameData.MirasMinTargetWealth)
+            State.TargetWealth = GameData.MirasDefaultTargetWealth;
+
         RebuildOwnedProperties();
         RecalculateLogCounter();
         _undoStack.Clear();
         NotifyStateChanged();
+    }
+
+    public OperationResult SetModeOptions(GameMode mode, int targetRounds, int targetWealth)
+    {
+        if (State.IsSessionStarted)
+            return OperationResult.Fail("Oturum sürerken oyun modu değiştirilemez.");
+
+        if (!Enum.IsDefined(mode))
+            mode = GameMode.Klasik;
+
+        State.Mode = mode;
+        State.TargetRounds = Math.Clamp(targetRounds, GameData.YildirimMinRounds, GameData.YildirimMaxRounds);
+        State.TargetWealth = Math.Clamp(targetWealth, GameData.MirasMinTargetWealth, GameData.MirasMaxTargetWealth);
+        NotifyStateChanged();
+        return OperationResult.Ok();
     }
 
     public Player? AddPlayer(string name)
@@ -105,6 +143,8 @@ public class GameEngine
         var player = GetPlayer(playerId);
         if (player is null)
             return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (FinishLock() is { } renameLock)
+            return renameLock;
         if (string.IsNullOrWhiteSpace(name))
             return OperationResult.Fail("İsim boş olamaz.");
 
@@ -127,7 +167,16 @@ public class GameEngine
         ResetRuntimeState();
         State.IsSessionStarted = true;
         State.StartedAt = DateTime.Now;
-        AddLog(GameActionType.SessionStart, -1, $"Oturum başladı. {State.Players.Count} oyuncu, başlangıç bakiyesi {GameData.StartMoney} TL.");
+        State.FirstPlayerId = State.Players[0].Id;
+
+        string modeNote = Rules.HasRoundLimit
+            ? $"{Rules.Name} ({State.TargetRounds} tur)"
+            : Rules.HasWealthTarget
+                ? $"{Rules.Name} (hedef {State.TargetWealth:N0} TL net servet)"
+                : Rules.Name;
+
+        AddLog(GameActionType.SessionStart, -1,
+            $"Oturum başladı. Mod: {modeNote}. {State.Players.Count} oyuncu, başlangıç bakiyesi {GameData.StartMoney} TL.");
         NotifyStateChanged();
         return true;
     }
@@ -160,26 +209,217 @@ public class GameEngine
         State.NasipDeck = CreateShuffledDeck(GameData.NasipCards);
         State.KamuFonuDeck = CreateShuffledDeck(GameData.KamuFonuCards);
         State.GameLog.Clear();
+        State.CurrentRound = 1;
+        State.IsOvertime = false;
+        State.PendingFinish = null;
         _logEntryIdCounter = 1;
         _undoStack.Clear();
     }
 
     public SessionMemory EndSession(int? winnerId)
     {
-        var winner = winnerId.HasValue ? GetPlayer(winnerId.Value) : null;
-        string description = winner is null
-            ? "Oturum bitirildi. Kazanan seçilmedi."
-            : $"Oturum bitirildi. Kazanan: {winner.Name} ({winner.Balance:N0} TL).";
+        var ids = winnerId is int id && GetPlayer(id) is not null ? new List<int> { id } : new List<int>();
+        return EndSessionInternal(ids, null);
+    }
 
-        AddLog(GameActionType.SessionEnd, winner?.Id ?? -1, description);
+    private SessionMemory EndSessionInternal(List<int> winnerIds, List<WealthBreakdown>? finalWealth)
+    {
+        var winners = State.Players.Where(p => winnerIds.Contains(p.Id)).ToList();
+        string description;
+        string winnerName;
+
+        if (winners.Count == 0)
+        {
+            description = "Oturum bitirildi. Kazanan seçilmedi.";
+            winnerName = "";
+        }
+        else if (winners.Count == 1)
+        {
+            winnerName = winners[0].Name;
+            description = $"Oturum bitirildi. Kazanan: {winnerName} ({winners[0].Balance:N0} TL).";
+        }
+        else
+        {
+            winnerName = string.Join(" & ", winners.Select(w => w.Name)) + " (Beraberlik)";
+            description = $"Oturum berabere bitirildi. Kazananlar: {string.Join(", ", winners.Select(w => $"{w.Name} ({w.Balance:N0} TL)"))}.";
+        }
+
+        AddLog(GameActionType.SessionEnd, winners.Count == 1 ? winners[0].Id : -1, description);
+        State.PendingFinish = null;
         NotifyStateChanged();
 
         return new SessionMemory
         {
             EndedAt = DateTime.Now,
-            WinnerId = winner?.Id,
-            WinnerName = winner?.Name ?? "",
+            WinnerId = winners.Count == 1 ? winners[0].Id : null,
+            WinnerName = winnerName,
+            WinnerIds = winnerIds.ToList(),
+            FinalWealth = finalWealth,
             State = GameSerializer.Clone(State)
+        };
+    }
+
+    #endregion
+
+    #region Oyun Modu ve Tur
+
+    public WealthBreakdown GetWealth(int playerId)
+    {
+        var player = GetPlayer(playerId);
+        return player is null
+            ? new WealthBreakdown(playerId, "", 0, 0, 0, 0, Rules.PropertyValuePercent, Rules.StructureWealthPercent, new List<string>())
+            : WealthCalculator.Calculate(player, State.Properties, Rules);
+    }
+
+    public List<WealthBreakdown> GetStandings() =>
+        State.Players
+            .Select(p => WealthCalculator.Calculate(p, State.Properties, Rules))
+            .OrderByDescending(w => w.NetWealth)
+            .ThenByDescending(w => w.Balance)
+            .ThenBy(w => w.PlayerId)
+            .ToList();
+
+    public int GetKamuFonuSaleValue(Property property) =>
+        WealthCalculator.PercentValue(property.Price, Rules.PropertyValuePercent);
+
+    /// <summary>
+    /// Başlangıçtan geçiş (+200 TL). Modlu oyunda bankacının (ilk oyuncunun) geçişi turu
+    /// ilerletir; son turda Yıldırım'ı, hedef aşıldıysa Miras'ı tasfiye aşamasına taşır.
+    /// </summary>
+    public OperationResult PassStart(int playerId)
+    {
+        var player = GetPlayer(playerId);
+        if (player is null)
+            return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (!State.IsSessionStarted)
+            return OperationResult.Fail("Oturum başlamadı.");
+        if (IsFinishPending)
+            return OperationResult.Fail(FinishPendingMessage);
+
+        bool advancesRound = Rules.TracksRounds && player.Id == BankerPlayerId;
+        string undoText = $"{player.Name}: Başlangıç geçişi +{GameData.PassStartBonus} TL" +
+            (advancesRound ? " (tur ilerletme)" : "");
+        PushUndo(undoText, advancesRound);
+
+        player.Balance += GameData.PassStartBonus;
+        string roundNote = advancesRound ? AdvanceRound() : "";
+
+        AddLog(GameActionType.PassStart, playerId,
+            $"{player.Name} Başlangıçtan geçti: +{GameData.PassStartBonus} TL.{roundNote}",
+            -1, GameData.PassStartBonus);
+
+        NotifyStateChanged();
+        return OperationResult.Ok($"{player.Name} +{GameData.PassStartBonus} TL geçiş aldı.{roundNote}");
+    }
+
+    public OperationResult ContinueAfterTie()
+    {
+        if (State.PendingFinish is not { IsTie: true })
+            return OperationResult.Fail("Uzatılacak bir eşitlik yok.");
+
+        PushUndo($"Eşitlik: {State.CurrentRound + 1}. tura uzatma");
+        State.PendingFinish = null;
+        State.IsOvertime = true;
+        State.CurrentRound++;
+
+        AddLog(GameActionType.OvertimeStarted, -1,
+            $"Tur sonunda net servet eşitliği bozulmadı. Oyun {State.CurrentRound}. tura uzadı; bir sonraki tur sonunda tek lider kazanır.");
+        NotifyStateChanged();
+        return OperationResult.Ok($"Oyun {State.CurrentRound}. tura uzadı.");
+    }
+
+    /// <summary>
+    /// Tüm mülkleri modun tasfiye değeriyle Kamu Fonu'na çevirir, bakiyeleri net servet yapar
+    /// ve oturumu kazanan(lar)la anı olarak üretir. Tek geri alınabilir işlemdir.
+    /// </summary>
+    public SessionMemory? LiquidateAndEndSession()
+    {
+        var finish = State.PendingFinish;
+        if (finish is null || finish.WinnerIds.Count == 0)
+            return null;
+
+        PushUndo($"{Rules.Name}: tasfiye ve oturum sonu");
+        var standings = finish.Standings;
+
+        foreach (var row in standings)
+        {
+            var player = GetPlayer(row.PlayerId);
+            if (player is null)
+                continue;
+
+            player.Balance = row.NetWealth;
+            player.OwnedPropertyIds.Clear();
+            player.IsInKodes = false;
+        }
+
+        foreach (var property in State.Properties)
+        {
+            property.OwnerId = null;
+            property.Houses = 0;
+            property.IsMortgaged = false;
+        }
+
+        foreach (var row in standings)
+        {
+            AddLog(GameActionType.ModeFinished, row.PlayerId,
+                $"{row.PlayerName} tasfiyesi: {row.Balance:N0} nakit + {row.PropertyValue:N0} mülk (%{row.PropertyValuePercent}) " +
+                $"+ {row.StructureValue:N0} ev/konak (%{row.StructureValuePercent}) − {row.MortgageCost:N0} ipotek kaldırma = {row.NetWealth:N0} TL.",
+                -1, row.NetWealth);
+        }
+
+        string winnerText = string.Join(", ", standings
+            .Where(s => finish.WinnerIds.Contains(s.PlayerId))
+            .Select(s => $"{s.PlayerName} ({s.NetWealth:N0} TL)"));
+        string outcome = finish.IsTie ? $"Beraberlik: {winnerText}." : $"Kazanan: {winnerText}.";
+        AddLog(GameActionType.ModeFinished, -1, $"{Rules.Name} tamamlandı. {finish.Reason} {outcome}");
+
+        return EndSessionInternal(finish.WinnerIds, standings);
+    }
+
+    /// <summary>Bankacı Başlangıçtan geçti: mevcut tur bitti. Ya yeni turu açar ya bitişi hesaplar.</summary>
+    private string AdvanceRound()
+    {
+        int completed = State.CurrentRound;
+
+        if (Rules.HasRoundLimit && !State.IsOvertime && completed < State.TargetRounds)
+        {
+            State.CurrentRound++;
+            string finalNote = IsFinalRound ? " Son tur!" : "";
+            return $" Tur {State.CurrentRound}/{State.TargetRounds} başladı.{finalNote}";
+        }
+
+        var standings = GetStandings();
+        var eligible = Rules.HasWealthTarget && !State.IsOvertime
+            ? standings.Where(s => s.NetWealth >= State.TargetWealth).ToList()
+            : standings;
+
+        if (eligible.Count == 0)
+        {
+            State.CurrentRound++;
+            return $" {completed}. tur bitti; hedefe ulaşan yok. Tur {State.CurrentRound} başladı.";
+        }
+
+        string reason = Rules.HasRoundLimit && !State.IsOvertime
+            ? $"{State.TargetRounds} tur tamamlandı."
+            : Rules.HasWealthTarget && !State.IsOvertime
+                ? $"{completed}. tur sonunda {State.TargetWealth:N0} TL hedefi aşıldı."
+                : $"{completed}. uzatma turu tamamlandı.";
+
+        OpenFinish(reason, completed, standings, eligible);
+        return State.PendingFinish!.IsTie
+            ? $" {completed}. tur bitti; tepede eşitlik var."
+            : $" {completed}. tur bitti; kazanan belirlendi.";
+    }
+
+    private void OpenFinish(string reason, int completedRound, List<WealthBreakdown> standings, List<WealthBreakdown> eligible)
+    {
+        int topWealth = eligible.Max(s => s.NetWealth);
+        State.PendingFinish = new ModeFinishSummary
+        {
+            Reason = reason,
+            CompletedRound = completedRound,
+            WinnerIds = eligible.Where(s => s.NetWealth == topWealth).Select(s => s.PlayerId).ToList(),
+            Standings = standings
         };
     }
 
@@ -192,6 +432,8 @@ public class GameEngine
         var player = GetPlayer(playerId);
         if (player is null)
             return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (FinishLock() is { } bankLock)
+            return bankLock;
         if (amount == 0)
             return OperationResult.Fail("Tutar 0 olamaz.");
 
@@ -213,6 +455,8 @@ public class GameEngine
 
         if (from is null || to is null)
             return OperationResult.Fail("Oyuncular bulunamadı.");
+        if (FinishLock() is { } transferLock)
+            return transferLock;
         if (from.Id == to.Id)
             return OperationResult.Fail("Aynı oyuncuya transfer yapılamaz.");
         if (amount <= 0)
@@ -237,6 +481,8 @@ public class GameEngine
         var player = GetPlayer(playerId);
         if (player is null)
             return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (FinishLock() is { } kodesLock)
+            return kodesLock;
         if (player.IsInKodes == isInKodes)
             return OperationResult.Fail(isInKodes ? "Oyuncu zaten Kodes'te." : "Oyuncu Kodes'te değil.");
 
@@ -257,6 +503,8 @@ public class GameEngine
         var player = GetPlayer(playerId);
         if (player is null)
             return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (FinishLock() is { } fineLock)
+            return fineLock;
         if (!player.IsInKodes)
             return OperationResult.Fail("Oyuncu Kodes'te değil.");
 
@@ -275,6 +523,8 @@ public class GameEngine
         var player = GetPlayer(playerId);
         if (player is null)
             return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (FinishLock() is { } grantLock)
+            return grantLock;
         if (!CanGrantKodesExitCard)
             return OperationResult.Fail(
                 $"Oyuncularda toplam {GameData.KodesExitCardTotal} çıkış kartı var; masada verilecek kart kalmadı.");
@@ -296,6 +546,8 @@ public class GameEngine
         var player = GetPlayer(playerId);
         if (player is null)
             return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (FinishLock() is { } useCardLock)
+            return useCardLock;
         if (player.KodesExitCardCount == 0)
             return OperationResult.Fail("Oyuncunun çıkış kartı yok.");
         if (!player.IsInKodes)
@@ -320,6 +572,8 @@ public class GameEngine
         var player = GetPlayer(playerId);
         if (player is null)
             return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (FinishLock() is { } bankruptLock)
+            return bankruptLock;
         if (player.IsBankrupt == isBankrupt)
             return OperationResult.Fail(isBankrupt ? "Oyuncu zaten iflas işaretli." : "Oyuncu iflas işaretli değil.");
 
@@ -341,6 +595,8 @@ public class GameEngine
         var property = GetProperty(propertyId);
         if (property is null)
             return OperationResult.Fail("Mülk bulunamadı.");
+        if (FinishLock() is { } assignLock)
+            return assignLock;
         if (property.Type == PropertyType.OzelKare)
             return OperationResult.Fail("Özel kareye sahiplik atanamaz.");
 
@@ -400,6 +656,8 @@ public class GameEngine
         var property = GetProperty(propertyId);
         if (property is null || property.Type != PropertyType.Arsa)
             return OperationResult.Fail("Bu kareye ev/konak kurulamaz.");
+        if (FinishLock() is { } buildLock)
+            return buildLock;
 
         var owner = GetPlayer(property.OwnerId);
         if (owner is null)
@@ -432,6 +690,8 @@ public class GameEngine
         var property = GetProperty(propertyId);
         if (property is null || property.Type != PropertyType.Arsa || property.Houses == 0)
             return OperationResult.Fail("Satılacak ev/konak yok.");
+        if (FinishLock() is { } sellHouseLock)
+            return sellHouseLock;
 
         var owner = GetPlayer(property.OwnerId);
         if (owner is null)
@@ -458,6 +718,8 @@ public class GameEngine
         var owner = GetPlayer(property?.OwnerId);
         if (property is null || owner is null)
             return OperationResult.Fail("Mülkün sahibi yok.");
+        if (FinishLock() is { } mortgageLock)
+            return mortgageLock;
         if (property.IsMortgaged)
             return OperationResult.Fail("Mülk zaten ipotekli.");
         if (GroupHasHouses(property))
@@ -480,6 +742,8 @@ public class GameEngine
         var owner = GetPlayer(property?.OwnerId);
         if (property is null || owner is null)
             return OperationResult.Fail("Mülkün sahibi yok.");
+        if (FinishLock() is { } unmortgageLock)
+            return unmortgageLock;
         if (!property.IsMortgaged)
             return OperationResult.Fail("Mülk ipotekli değil.");
 
@@ -502,18 +766,20 @@ public class GameEngine
         var owner = GetPlayer(property?.OwnerId);
         if (property is null || owner is null)
             return OperationResult.Fail("Mülkün sahibi yok.");
+        if (FinishLock() is { } kamuSaleLock)
+            return kamuSaleLock;
         if (property.IsMortgaged)
             return OperationResult.Fail("İpotekli mülk Kamu Fonu'na satılamaz.");
         if (property.Houses > 0)
             return OperationResult.Fail("Önce ev/konak satılmalı.");
 
-        int saleValue = property.KamuFonuSaleValue;
+        int saleValue = GetKamuFonuSaleValue(property);
         PushUndo($"{property.Name}: Kamu Fonu'na satıldı ({saleValue} TL)");
         owner.Balance += saleValue;
         owner.RemoveProperty(propertyId);
         property.OwnerId = null;
         AddLog(GameActionType.KamuFonuSale, owner.Id,
-            $"{owner.Name} '{property.Name}' mülkünü Kamu Fonu'na sattı. Alınan: {saleValue} TL (%{GameData.KamuFonuSalePercent}).",
+            $"{owner.Name} '{property.Name}' mülkünü Kamu Fonu'na sattı. Alınan: {saleValue} TL (%{Rules.PropertyValuePercent}).",
             propertyId, saleValue);
 
         NotifyStateChanged();
@@ -621,6 +887,8 @@ public class GameEngine
         var property = GetProperty(propertyId);
         if (payer is null || property is null)
             return OperationResult.Fail("Oyuncu veya mülk bulunamadı.");
+        if (FinishLock() is { } rentLock)
+            return rentLock;
 
         var owner = GetPlayer(property.OwnerId);
         if (owner is null)
@@ -662,6 +930,9 @@ public class GameEngine
     /// </summary>
     public Card? DrawCard(CardType type)
     {
+        if (IsFinishPending)
+            return null;
+
         var deck = type == CardType.Nasip ? State.NasipDeck : State.KamuFonuDeck;
         var source = type == CardType.Nasip ? GameData.NasipCards : GameData.KamuFonuCards;
 
@@ -752,16 +1023,27 @@ public class GameEngine
         var player = GetPlayer(playerId);
         if (player is null)
             return OperationResult.Fail("Oyuncu bulunamadı.");
+        if (FinishLock() is { } cardLock)
+            return cardLock;
 
         var preview = PreviewCard(card, playerId);
         if (!preview.AppliesInApp)
             return OperationResult.Ok($"{card.Title}: {preview.Explanation} Uygulamada işlem gerekmez.");
 
-        PushUndo($"{player.Name}: {DeckName(card.Type)} — {card.Title}");
+        bool advancesRound = card.ActionType == CardActionType.GoToStart &&
+            Rules.TracksRounds && player.Id == BankerPlayerId;
+        PushUndo($"{player.Name}: {DeckName(card.Type)} — {card.Title}", advancesRound);
         bool someoneNegative = false;
+        string roundNote = "";
 
         switch (card.ActionType)
         {
+            case CardActionType.GoToStart:
+                player.Balance += preview.Amount;
+                if (advancesRound)
+                    roundNote = AdvanceRound();
+                break;
+
             case CardActionType.PayEachPlayer:
                 foreach (var other in OtherPlayers(player))
                 {
@@ -791,12 +1073,12 @@ public class GameEngine
                     player.KodesExitCardCount++;
                 break;
 
-            default: // Money etkili kartlar: GoToStart, ReceiveMoney, PayMoney, PayPerHouse
+            default: // Money etkili kartlar: ReceiveMoney, PayMoney, PayPerHouse
                 player.Balance += preview.Amount;
                 break;
         }
 
-        string detail = $"{player.Name} '{card.Title}' — {preview.Explanation}";
+        string detail = $"{player.Name} '{card.Title}' — {preview.Explanation}{roundNote}";
         var actionType = card.ActionType == CardActionType.GoToKodes
             ? GameActionType.KodesEntry
             : GameActionType.CardApplied;
@@ -883,13 +1165,16 @@ public class GameEngine
         return OperationResult.Ok($"Geri alındı: {snapshot.Description}");
     }
 
-    private void PushUndo(string description)
+    private void PushUndo(string description, bool advancesRound = false)
     {
         LastUndoDescription = description;
-        _undoStack.Add(new UndoSnapshot(description, GameSerializer.ToJson(State)));
+        _undoStack.Add(new UndoSnapshot(description, GameSerializer.ToJson(State), advancesRound));
         while (_undoStack.Count > MaxUndoSteps)
             _undoStack.RemoveAt(0);
     }
+
+    private OperationResult? FinishLock() =>
+        IsFinishPending ? OperationResult.Fail(FinishPendingMessage) : null;
 
     #endregion
 

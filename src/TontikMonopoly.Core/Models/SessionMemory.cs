@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace TontikMonopoly.Core.Models;
 
 public class SessionMemory
@@ -12,6 +14,19 @@ public class SessionMemory
     public DateTime EndedAt { get; set; }
     public int? WinnerId { get; set; }
     public string WinnerName { get; set; } = "";
+
+    /// <summary>Tek kazananda tek eleman, beraberlikte tüm kazananlar. Eski kayıtlarda WinnerId'den türetilir.</summary>
+    public List<int> WinnerIds { get; set; } = new();
+
+    /// <summary>Yıldırım/Miras tasfiye dökümü (varsa). Klasik manuel bitişte boştur.</summary>
+    public List<WealthBreakdown>? FinalWealth { get; set; }
+
     public GameState State { get; set; } = new();
     public Dictionary<int, string> Photos { get; set; } = new();
+
+    [JsonIgnore]
+    public IReadOnlyList<int> EffectiveWinnerIds =>
+        WinnerIds is { Count: > 0 }
+            ? WinnerIds
+            : WinnerId is int id ? new[] { id } : Array.Empty<int>();
 }

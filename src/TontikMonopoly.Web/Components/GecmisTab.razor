@@ -64,9 +64,10 @@
                     <div class="memory-head">
                         <div>
                             <p class="eyebrow">@item.EndedAt.ToString("dd.MM.yyyy · HH:mm") · @Duration(item)</p>
-                            <h3>@(string.IsNullOrWhiteSpace(item.WinnerName) ? "Kazanan yok" : "Kazanan: " + item.WinnerName)</h3>
+                            <h3>@MemoryTitle(item)</h3>
                         </div>
                         <div class="memory-chips">
+                            <span class="summary-chip">@GameModeLabels.Summary(item.State)</span>
                             <span class="summary-chip">@item.State.Players.Count oyuncu</span>
                             <span class="summary-chip">@item.State.GameLog.Count işlem</span>
                             <span class="summary-chip">@OwnedCount(item)/@TradeableCount mülk sahipli</span>
@@ -77,7 +78,7 @@
                         @for (int i = 0; i < item.State.Players.Count; i++)
                         {
                             var player = item.State.Players[i];
-                            <span class="memory-player @(player.Id == item.WinnerId ? "winner" : "")">
+                            <span class="memory-player @(item.EffectiveWinnerIds.Contains(player.Id) ? "winner" : "")">
                                 <PlayerAvatar PlayerId="@player.Id" Name="@player.Name" Accent="@UiPalette.AccentAt(i)"
                                               PhotoUrl="@PhotoOf(item, player.Id)" UseStore="false" />
                                 <span class="memory-player-meta">
@@ -111,30 +112,62 @@
                     @if (open)
                     {
                         <div class="memory-detail">
-                            <div class="modal-section">
-                                <h3>Mülk özeti</h3>
-                                @foreach (var player in item.State.Players)
-                                {
-                                    var owned = item.State.Properties.Where(p => p.OwnerId == player.Id).ToList();
-                                    <p class="memory-owner">
-                                        <strong>@player.Name</strong>
-                                        <span class="muted small">@owned.Count mülk</span>
-                                    </p>
-                                    if (owned.Count > 0)
+                            @if (item.FinalWealth is { Count: > 0 } finalWealth)
+                            {
+                                <div class="modal-section">
+                                    <h3>Servet dökümü</h3>
+                                    <WealthTable Standings="finalWealth" WinnerIds="item.EffectiveWinnerIds" />
+                                </div>
+
+                                <div class="modal-section">
+                                    <h3>Mülk özeti (tasfiye öncesi)</h3>
+                                    @foreach (var player in item.State.Players)
                                     {
-                                        <div class="memory-props">
-                                            @foreach (var property in owned)
-                                            {
-                                                <span class="memory-prop @(property.IsMortgaged ? "mortgaged" : "")">@PropertyLabel(property)</span>
-                                            }
-                                        </div>
+                                        var labels = finalWealth.FirstOrDefault(w => w.PlayerId == player.Id)?.OwnedPropertyLabels ?? new List<string>();
+                                        <p class="memory-owner">
+                                            <strong>@player.Name</strong>
+                                            <span class="muted small">@labels.Count mülk</span>
+                                        </p>
+                                        if (labels.Count > 0)
+                                        {
+                                            <div class="memory-props">
+                                                @foreach (var label in labels)
+                                                {
+                                                    <span class="memory-prop @(label.Contains("ipotekli") ? "mortgaged" : "")">@label</span>
+                                                }
+                                            </div>
+                                        }
                                     }
-                                }
-                                <p class="memory-owner">
-                                    <strong>Sahipsiz</strong>
-                                    <span class="muted small">@UnownedCount(item) kare</span>
-                                </p>
-                            </div>
+                                    <p class="muted small">Oturum sonunda tüm mülkler Kamu Fonu'na tasfiye edildi.</p>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="modal-section">
+                                    <h3>Mülk özeti</h3>
+                                    @foreach (var player in item.State.Players)
+                                    {
+                                        var owned = item.State.Properties.Where(p => p.OwnerId == player.Id).ToList();
+                                        <p class="memory-owner">
+                                            <strong>@player.Name</strong>
+                                            <span class="muted small">@owned.Count mülk</span>
+                                        </p>
+                                        if (owned.Count > 0)
+                                        {
+                                            <div class="memory-props">
+                                                @foreach (var property in owned)
+                                                {
+                                                    <span class="memory-prop @(property.IsMortgaged ? "mortgaged" : "")">@PropertyLabel(property)</span>
+                                                }
+                                            </div>
+                                        }
+                                    }
+                                    <p class="memory-owner">
+                                        <strong>Sahipsiz</strong>
+                                        <span class="muted small">@UnownedCount(item) kare</span>
+                                    </p>
+                                </div>
+                            }
 
                             <div class="modal-section">
                                 <h3>Tam günlük</h3>
@@ -263,13 +296,28 @@
         memory.EndedAt != default &&
         memory.State?.Properties?.Count == GameData.BoardSize;
 
+    private static string MemoryTitle(SessionMemory memory) =>
+        string.IsNullOrWhiteSpace(memory.WinnerName)
+            ? "Kazanan yok"
+            : memory.EffectiveWinnerIds.Count > 1 ? memory.WinnerName : "Kazanan: " + memory.WinnerName;
+
     private static int WinnerBalance(SessionMemory memory)
     {
-        var winner = memory.State.Players.FirstOrDefault(p => p.Id == memory.WinnerId);
+        if (memory.FinalWealth is { Count: > 0 } finalWealth)
+        {
+            int? winnerWealth = finalWealth.FirstOrDefault(w => memory.EffectiveWinnerIds.Contains(w.PlayerId))?.NetWealth;
+            if (winnerWealth.HasValue)
+                return winnerWealth.Value;
+        }
+
+        var winner = memory.State.Players.FirstOrDefault(p => memory.EffectiveWinnerIds.Contains(p.Id));
         return winner?.Balance ?? memory.State.Players.Select(p => p.Balance).DefaultIfEmpty(0).Max();
     }
 
-    private static int OwnedCount(SessionMemory memory) => memory.State.Properties.Count(p => p.HasOwner);
+    private static int OwnedCount(SessionMemory memory) =>
+        memory.FinalWealth is { Count: > 0 } finalWealth
+            ? finalWealth.Sum(w => w.OwnedPropertyCount)
+            : memory.State.Properties.Count(p => p.HasOwner);
 
     private static int UnownedCount(SessionMemory memory) =>
         memory.State.Properties.Count(p => !p.HasOwner && p.Type != PropertyType.OzelKare);

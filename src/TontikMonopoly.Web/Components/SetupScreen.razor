@@ -1,3 +1,4 @@
+@implements IDisposable
 @inject GameSession Session
 @inject PhotoStore Photos
 
@@ -5,13 +6,79 @@
     <header class="hero">
         <p class="eyebrow">Dijital Bankacı</p>
         <h1>Tontikopoly</h1>
-        <p class="lead">Tahta, piyon ve zar masada; para, tapu ve kira burada. 2–6 oyuncu ekleyip oturumu başlatın.</p>
+        <p class="lead">Tahta, piyon ve zar masada; para, tapu ve kira burada. Modu seçin, 2–6 oyuncu ekleyip oturumu başlatın.</p>
     </header>
 
     @if (Session.Announcement is { Length: > 0 } announcement)
     {
         <p class="message ok">@announcement</p>
     }
+
+    <section class="panel setup-panel">
+        <div class="panel-head">
+            <h2>Oyun Modu</h2>
+        </div>
+
+        <div class="mode-options" role="radiogroup" aria-label="Oyun modu">
+            @foreach (GameMode mode in Enum.GetValues<GameMode>())
+            {
+                var item = mode;
+                <button class="mode-option @(_mode == item ? "active" : "")" type="button" role="radio"
+                        aria-checked="@(_mode == item)" @onclick="() => SelectMode(item)">
+                    <strong>@GameModeLabels.Of(item)</strong>
+                </button>
+            }
+        </div>
+
+        @if (_mode == GameMode.Yildirim)
+        {
+            <div class="mode-config">
+                <span class="field-label">Tur hedefi (herkes bu kadar kez oynar)</span>
+                <div class="mode-config-row">
+                    <div class="preset-row">
+                        @foreach (int rounds in GameData.YildirimRoundPresets)
+                        {
+                            int value = rounds;
+                            <button class="btn ghost small-btn @(_targetRounds == value ? "preset-active" : "")" type="button"
+                                    @onclick="() => SetTargetRounds(value)">@value tur</button>
+                        }
+                    </div>
+                    <label class="inline-field">
+                        <input class="text-input" type="number" min="@GameData.YildirimMinRounds" max="@GameData.YildirimMaxRounds"
+                               value="@_targetRounds" @onchange="OnCustomRounds" aria-label="Serbest tur sayısı" />
+                        <span class="muted small">tur</span>
+                    </label>
+                </div>
+            </div>
+        }
+        else if (_mode == GameMode.Miras)
+        {
+            <div class="mode-config">
+                <span class="field-label">Hedef net servet (TL)</span>
+                <div class="mode-config-row">
+                    <div class="preset-row">
+                        @foreach (int target in GameData.MirasTargetPresets)
+                        {
+                            int value = target;
+                            <button class="btn ghost small-btn @(_targetWealth == value ? "preset-active" : "")" type="button"
+                                    @onclick="() => SetTargetWealth(value)">@value.ToString("N0") TL</button>
+                        }
+                    </div>
+                    <label class="inline-field">
+                        <input class="text-input" type="number" min="@GameData.MirasMinTargetWealth" max="@GameData.MirasMaxTargetWealth" step="100"
+                               value="@_targetWealth" @onchange="OnCustomWealth" aria-label="Serbest hedef servet" />
+                        <span class="muted small">TL</span>
+                    </label>
+                </div>
+            </div>
+        }
+
+        <p class="hint">@GameModeLabels.Description(_mode)</p>
+        @if (_mode != GameMode.Klasik)
+        {
+            <p class="hint"><strong>Tur takibi:</strong> İlk sıradaki oyuncu bankacıdır; Başlangıçtan her geçişinde +200 TL alırken tur da ilerler.</p>
+        }
+    </section>
 
     <section class="panel setup-panel">
         <div class="panel-head">
@@ -52,6 +119,10 @@
                         <div class="grow">
                             <strong>@player.Name</strong>
                             <span class="muted small">@player.Balance.ToString("N0") TL</span>
+                            @if (index == 0 && _mode != GameMode.Klasik)
+                            {
+                                <span class="badge banker-badge">Bankacı · Tur sayacı</span>
+                            }
                             @if (Photos.HasCarriedOver(player.Id))
                             {
                                 <span class="badge carried-badge">önceki oturum</span>
@@ -96,19 +167,83 @@
     </section>
 
     <button class="btn primary big start-btn" type="button" disabled="@(Players.Count < GameData.MinPlayers)" @onclick="StartSession">
-        Oturumu Başlat
+        Oturumu Başlat@( _mode == GameMode.Klasik ? "" : $" · {GameModeLabels.Of(_mode)}" )
     </button>
 </section>
 
 @code {
     private string _name = "";
     private string? _error;
+    private GameMode _mode = GameMode.Klasik;
+    private int _targetRounds = GameData.YildirimDefaultRounds;
+    private int _targetWealth = GameData.MirasDefaultTargetWealth;
 
     private List<Player> Players => Session.State.Players;
     private bool CanAdd => !string.IsNullOrWhiteSpace(_name) && Players.Count < GameData.MaxPlayers;
 
     /// <summary>Fotoğrafı önceki oturumdan gelen oyuncular; pano ve rozetler bunlara göre çizilir.</summary>
     private List<Player> CarriedPlayers => Players.Where(p => Photos.HasCarriedOver(p.Id)).ToList();
+
+    protected override void OnInitialized()
+    {
+        _mode = Session.State.Mode;
+        _targetRounds = Session.State.TargetRounds;
+        _targetWealth = Session.State.TargetWealth;
+        Session.Changed += OnSessionChanged;
+    }
+
+    private void OnSessionChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void ApplyModeOptions()
+    {
+        var result = Session.Engine.SetModeOptions(_mode, _targetRounds, _targetWealth);
+        if (!result.Success)
+        {
+            _error = result.Message;
+            return;
+        }
+
+        _mode = Session.State.Mode;
+        _targetRounds = Session.State.TargetRounds;
+        _targetWealth = Session.State.TargetWealth;
+    }
+
+    private void SelectMode(GameMode mode)
+    {
+        _error = null;
+        _mode = mode;
+        ApplyModeOptions();
+    }
+
+    private void SetTargetRounds(int rounds)
+    {
+        _targetRounds = rounds;
+        ApplyModeOptions();
+    }
+
+    private void SetTargetWealth(int wealth)
+    {
+        _targetWealth = wealth;
+        ApplyModeOptions();
+    }
+
+    private void OnCustomRounds(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int value))
+        {
+            _targetRounds = value;
+            ApplyModeOptions();
+        }
+    }
+
+    private void OnCustomWealth(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int value))
+        {
+            _targetWealth = value;
+            ApplyModeOptions();
+        }
+    }
 
     private void AddPlayer()
     {
@@ -164,6 +299,7 @@
     private void StartSession()
     {
         _error = null;
+        ApplyModeOptions();
         if (!Session.Engine.StartSession())
         {
             _error = $"En az {GameData.MinPlayers} oyuncu gerekli.";
@@ -172,4 +308,6 @@
 
         Session.Announcement = null;
     }
+
+    public void Dispose() => Session.Changed -= OnSessionChanged;
 }

@@ -33,7 +33,7 @@
         </label>
         <div class="field">
             <span>&nbsp;</span>
-            <button class="btn primary" type="button" @onclick="ApplyTransaction" disabled="@(_txAmount == 0)">Uygula</button>
+            <button class="btn primary" type="button" @onclick="ApplyTransaction" disabled="@(_txAmount == 0 || Locked)">Uygula</button>
         </div>
     </div>
 </section>
@@ -72,7 +72,7 @@
         </label>
         <div class="field">
             <span>&nbsp;</span>
-            <button class="btn primary" type="button" @onclick="Transfer" disabled="@(!CanTransfer)">Gönder</button>
+            <button class="btn primary" type="button" @onclick="Transfer" disabled="@(!CanTransfer || Locked)">Gönder</button>
         </div>
     </div>
 </section>
@@ -91,10 +91,18 @@
                     <input class="text-input name-input" maxlength="24" value="@DraftName(player.Id)"
                            @onchange="e => SetDraft(player.Id, e.Value?.ToString())" />
                     <span class="balance big-balance">@player.Balance.ToString("N0") TL</span>
+                    @if (Engine.Rules.ShowsWealth)
+                    {
+                        <span class="net-worth">Net Servet: @Engine.GetWealth(player.Id).NetWealth.ToString("N0") TL</span>
+                    }
                 </div>
             </div>
 
             <div class="badges inline-badges">
+                @if (IsBanker(player))
+                {
+                    <span class="badge banker-badge">Bankacı · Tur sayacı</span>
+                }
                 @if (player.IsInKodes)
                 {
                     <span class="badge danger">Kodes</span>
@@ -122,37 +130,42 @@
                 {
                     <button class="btn ghost danger small-btn" type="button" @onclick="() => RemovePhoto(player.Id)">Fotoğrafı sil</button>
                 }
-                <button class="btn ghost small-btn" type="button" @onclick="() => SaveName(player.Id)">İsmi kaydet</button>
+                <button class="btn ghost small-btn" type="button" disabled="@Locked" @onclick="() => SaveName(player.Id)">İsmi kaydet</button>
             </div>
+
+            <button class="btn pass-start-btn @(IsBanker(player) ? "primary" : "ghost")" type="button"
+                    disabled="@Locked" @onclick="() => PassStart(player.Id)">
+                @PassStartLabel(player)
+            </button>
 
             <div class="quick-row">
                 @foreach (int amount in QuickAmounts)
                 {
-                    <button class="btn ghost quick-btn" type="button" @onclick="() => AddMoney(player.Id, amount)">+@amount</button>
+                    <button class="btn ghost quick-btn" type="button" disabled="@Locked" @onclick="() => AddMoney(player.Id, amount)">+@amount</button>
                 }
             </div>
 
             <div class="action-grid two-col">
                 @if (player.IsInKodes)
                 {
-                    <button class="btn primary" type="button" @onclick="() => PayKodes(player.Id)">50 TL Öde</button>
-                    <button class="btn ghost" type="button" @onclick="() => SetKodes(player.Id, false)">Kodes'ten Çıkar</button>
+                    <button class="btn primary" type="button" disabled="@Locked" @onclick="() => PayKodes(player.Id)">50 TL Öde</button>
+                    <button class="btn ghost" type="button" disabled="@Locked" @onclick="() => SetKodes(player.Id, false)">Kodes'ten Çıkar</button>
                 }
                 else
                 {
-                    <button class="btn ghost danger" type="button" @onclick="() => SetKodes(player.Id, true)">Kodes'e Gönder</button>
+                    <button class="btn ghost danger" type="button" disabled="@Locked" @onclick="() => SetKodes(player.Id, true)">Kodes'e Gönder</button>
                 }
 
                 @if (player.IsInKodes && player.HasKodesExitCard)
                 {
-                    <button class="btn ghost" type="button" @onclick="() => UseExitCard(player.Id)">Çıkış Kartını Kullan</button>
+                    <button class="btn ghost" type="button" disabled="@Locked" @onclick="() => UseExitCard(player.Id)">Çıkış Kartını Kullan</button>
                 }
                 @if (Engine.CanGrantKodesExitCard)
                 {
-                    <button class="btn ghost" type="button" @onclick="() => GiveExitCard(player.Id)">Çıkış Kartı Ver</button>
+                    <button class="btn ghost" type="button" disabled="@Locked" @onclick="() => GiveExitCard(player.Id)">Çıkış Kartı Ver</button>
                 }
 
-                <button class="btn ghost @(player.IsBankrupt ? "" : "danger")" type="button" @onclick="() => ToggleBankrupt(player.Id)">
+                <button class="btn ghost @(player.IsBankrupt ? "" : "danger")" type="button" disabled="@Locked" @onclick="() => ToggleBankrupt(player.Id)">
                     @(player.IsBankrupt ? "İflas İşaretini Kaldır" : "İflas İşaretle")
                 </button>
             </div>
@@ -175,8 +188,25 @@
     private string _transferNote = "";
 
     private GameEngine Engine => Session.Engine;
-    private List<Player> Players => Engine.State.Players;
+    private GameState State => Engine.State;
+    private List<Player> Players => State.Players;
+    private bool Locked => Engine.IsFinishPending;
     private bool CanTransfer => _fromId != _toId && _transferAmount > 0;
+
+    private bool IsBanker(Player player) => Engine.Rules.TracksRounds && player.Id == Engine.BankerPlayerId;
+
+    private string PassStartLabel(Player player)
+    {
+        if (!IsBanker(player))
+            return $"Başlangıçtan Geçti (+{GameData.PassStartBonus} TL)";
+
+        bool endsRound = Engine.IsFinalRound || State.IsOvertime ||
+            (Engine.Rules.HasWealthTarget && Engine.GetStandings().Any(w => w.NetWealth >= State.TargetWealth));
+
+        return endsRound
+            ? $"Başlangıç Geçişi +{GameData.PassStartBonus} TL · Turu Bitir"
+            : $"Başlangıç Geçişi +{GameData.PassStartBonus} TL · Turu İlerlet";
+    }
 
     protected override void OnInitialized()
     {
@@ -237,6 +267,8 @@
 
     private void AddMoney(int playerId, int amount) =>
         Run(() => Engine.BankTransaction(playerId, amount, "Hızlı bakiye ekleme"));
+
+    private void PassStart(int playerId) => Run(() => Engine.PassStart(playerId));
 
     private void SetKodes(int playerId, bool isInKodes) => Run(() => Engine.SetKodes(playerId, isInKodes));
 

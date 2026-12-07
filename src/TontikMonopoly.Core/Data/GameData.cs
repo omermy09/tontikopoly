@@ -751,5 +751,21 @@ namespace TontikMonopoly.Core.Data
         public const int KamuFonuSalePercent = 75;
         public const int UgrakNoktasiCardRentPercent = 150;
         public const int UtilityCardRentMultiplier = 10;
+
+        // Oyun modu sabitleri
+        public const int YildirimDefaultRounds = 15;
+        public const int YildirimMinRounds = 2;
+        public const int YildirimMaxRounds = 99;
+        public static readonly int[] YildirimRoundPresets = { 10, 15, 20 };
+
+        public const int MirasDefaultTargetWealth = 3000;
+        public const int MirasMinTargetWealth = StartMoney + 100;
+        public const int MirasMaxTargetWealth = 100000;
+        public static readonly int[] MirasTargetPresets = { 2500, 3000, 4000 };
+
+        // Miras modunda servet ve Kamu Fonu satış değeri; yapı satış iadesi sonsuz
+        // kur-sat kazancını önlemek için oyun içinde HouseSaleRefundPercent'te kalır.
+        public const int MirasPropertyWealthPercent = 80;
+        public const int MirasStructureWealthPercent = 125;
     }
 }

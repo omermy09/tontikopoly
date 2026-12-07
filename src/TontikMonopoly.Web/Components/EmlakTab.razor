@@ -171,7 +171,7 @@
                         </label>
                         <div class="field">
                             <span>&nbsp;</span>
-                            <button class="btn primary" type="button" @onclick="AssignProperty">Ata</button>
+                            <button class="btn primary" type="button" disabled="@Engine.IsFinishPending" @onclick="AssignProperty">Ata</button>
                         </div>
                     </div>
                 </div>
@@ -184,8 +184,8 @@
                         {
                             <p class="muted small">Eşit inşa kuralı uygulanır; kural dışı işlemde onay istenir.</p>
                             <div class="inline-actions">
-                                <button class="btn ghost" type="button" @onclick="BuildHouse">+ Ev/Konak Kur</button>
-                                <button class="btn ghost" type="button" @onclick="SellHouse" disabled="@(property.Houses == 0)">− Ev/Konak Sat</button>
+                                <button class="btn ghost" type="button" disabled="@Engine.IsFinishPending" @onclick="BuildHouse">+ Ev/Konak Kur</button>
+                                <button class="btn ghost" type="button" @onclick="SellHouse" disabled="@(property.Houses == 0 || Engine.IsFinishPending)">− Ev/Konak Sat</button>
                             </div>
                         }
                         else
@@ -199,15 +199,15 @@
                         <div class="inline-actions">
                             @if (property.IsMortgaged)
                             {
-                                <button class="btn ghost" type="button" @onclick="Unmortgage">İpoteği Kaldır (@property.UnmortgageCost TL)</button>
+                                <button class="btn ghost" type="button" disabled="@Engine.IsFinishPending" @onclick="Unmortgage">İpoteği Kaldır (@property.UnmortgageCost TL)</button>
                             }
                             else
                             {
-                                <button class="btn ghost" type="button" @onclick="Mortgage">İpotek Et (+@property.MortgageValue TL)</button>
+                                <button class="btn ghost" type="button" disabled="@Engine.IsFinishPending" @onclick="Mortgage">İpotek Et (+@property.MortgageValue TL)</button>
                             }
                             <button class="btn ghost danger" type="button" @onclick="SellToKamuFonu"
-                                    disabled="@(property.IsMortgaged || property.Houses > 0)">
-                                Kamu Fonu'na Sat (+@property.KamuFonuSaleValue TL)
+                                    disabled="@(property.IsMortgaged || property.Houses > 0 || Engine.IsFinishPending)">
+                                Kamu Fonu'na Sat (+@Engine.GetKamuFonuSaleValue(property) TL · %@Engine.Rules.PropertyValuePercent)
                             </button>
                         </div>
                     </div>
@@ -257,6 +257,7 @@
         State.Properties.Where(p => p.Type != PropertyType.OzelKare).ToList();
 
     private bool CanPay =>
+        !Engine.IsFinishPending &&
         _quote is { Amount: > 0 } &&
         RentProperty?.OwnerId is int ownerId &&
         ownerId != _payerId;

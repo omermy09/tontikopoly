@@ -1,0 +1,48 @@
+@* Tasfiye döküm tablosu: bitiş modalında ve anı detayında ortak kullanılır. *@
+
+<div class="wealth-table-wrap">
+    <table class="wealth-table">
+        <thead>
+            <tr>
+                <th>Oyuncu</th>
+                <th class="num">Bakiye</th>
+                <th class="num">Mülk (%@PropertyPercent)</th>
+                <th class="num">Ev/Konak (%@StructurePercent)</th>
+                <th class="num">İpotek −</th>
+                <th class="num">Net Servet</th>
+            </tr>
+        </thead>
+        <tbody>
+            @for (int i = 0; i < Standings.Count; i++)
+            {
+                var row = Standings[i];
+                bool isWinner = WinnerIds.Contains(row.PlayerId);
+                <tr class="@(isWinner ? "winner" : "")">
+                    <td>
+                        <span class="wealth-player">
+                            <span class="wealth-rank">@(i + 1)</span>
+                            <strong>@row.PlayerName</strong>
+                            @if (isWinner)
+                            {
+                                <span class="badge">@(WinnerIds.Count > 1 ? "Ortak Kazanan" : "Kazanan")</span>
+                            }
+                        </span>
+                    </td>
+                    <td class="num">@row.Balance.ToString("N0")</td>
+                    <td class="num">+@row.PropertyValue.ToString("N0")</td>
+                    <td class="num">+@row.StructureValue.ToString("N0")</td>
+                    <td class="num">@(row.MortgageCost > 0 ? "−" + row.MortgageCost.ToString("N0") : "0")</td>
+                    <td class="num net">@row.NetWealth.ToString("N0") TL</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<WealthBreakdown> Standings { get; set; } = Array.Empty<WealthBreakdown>();
+    [Parameter] public IReadOnlyList<int> WinnerIds { get; set; } = Array.Empty<int>();
+
+    private int PropertyPercent => Standings.FirstOrDefault()?.PropertyValuePercent ?? 0;
+    private int StructurePercent => Standings.FirstOrDefault()?.StructureValuePercent ?? 0;
+}
