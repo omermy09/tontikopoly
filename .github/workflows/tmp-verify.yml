@@ -1,0 +1,171 @@
+name: Gecici Dogrulama (7 Madde)
+
+on:
+  push:
+    branches: [arena/bafa5268-tontikopoly]
+    paths: ['.github/workflows/tmp-verify.yml', 'src/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish (mevcut kod, /tontikopoly/ alt yolu)
+        run: |
+          set -e
+          rm -rf /tmp/v-publish /tmp/v-site
+          dotnet publish src/TontikMonopoly.Web/TontikMonopoly.Web.csproj -c Release -o /tmp/v-publish -p:TreatWarningsAsErrors=true | tail -n 5
+          python3 - <<'PY'
+          import hashlib, pathlib
+          root = pathlib.Path('/tmp/v-publish/wwwroot')
+          digest = hashlib.sha256((root / 'css' / 'app.css').read_bytes()).hexdigest()[:12]
+          index = root / 'index.html'
+          html = index.read_text(encoding='utf-8')
+          assert '<base href="/" />' in html and 'href="css/app.css"' in html
+          html = html.replace('<base href="/" />', '<base href="/tontikopoly/" />', 1)
+          index.write_text(html.replace('href="css/app.css"', f'href="css/app.css?v={digest}"', 1), encoding='utf-8')
+          PY
+          mkdir -p /tmp/v-site/tontikopoly
+          cp -r /tmp/v-publish/wwwroot/. /tmp/v-site/tontikopoly/
+          cp /tmp/v-site/tontikopoly/index.html /tmp/v-site/tontikopoly/404.html
+
+      - name: Madde 1 — Yeni Oturum kontrolü (headless Chrome)
+        run: |
+          set -e
+          python3 -m http.server 5217 --bind 127.0.0.1 --directory /tmp/v-site >/tmp/v-http.log 2>&1 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          rm -rf /tmp/v-e2e && mkdir -p /tmp/v-e2e && cd /tmp/v-e2e
+          npm init -y >/dev/null
+          npm install playwright-core@1 --no-audit --no-fund >/dev/null
+          CHROME_BIN="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          cat > /tmp/v-e2e/item1.mjs <<'JS'
+          import { chromium } from 'playwright-core';
+          const BASE = 'http://127.0.0.1:5217/tontikopoly/';
+          let passed = 0, failed = 0;
+          const errors = [];
+          const httpErrors = new Set();
+          const check = (ok, name, detail = '') => {
+            if (ok) { passed++; console.log('PASS', name); }
+            else { failed++; console.log(`::error::MADDE1 FAIL: ${name} ${detail}`); }
+          };
+          const readState = () => new Promise((resolve, reject) => {
+            const req = indexedDB.open('tontikopoly', 1);
+            req.onsuccess = () => {
+              const db = req.result;
+              const tx = db.transaction('kv', 'readonly');
+              const g = tx.objectStore('kv').get('state-v3');
+              g.onsuccess = () => resolve(g.result ? JSON.parse(g.result) : null);
+              g.onerror = () => reject(g.error);
+            };
+            req.onerror = () => reject(req.error);
+          });
+
+          const browser = await chromium.launch({
+            executablePath: process.env.CHROME_BIN,
+            headless: true,
+            args: ['--no-sandbox', '--disable-dev-shm-usage']
+          });
+          const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'tr-TR' });
+          const page = await context.newPage();
+          page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+          page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+          page.on('response', r => { if (r.status() >= 400) httpErrors.add(r.status() + ' ' + r.url()); });
+          let dialogChoice = 'accept';
+          const dialogs = [];
+          page.on('dialog', async d => {
+            dialogs.push(d.message());
+            if (dialogChoice === 'dismiss') await d.dismiss(); else await d.accept();
+          });
+
+          async function waitSetup() {
+            await page.waitForSelector('button:has-text("Oturumu Başlat")', { timeout: 60000 });
+            await page.waitForFunction(() => !document.querySelector('.boot'));
+            await page.waitForTimeout(350);
+          }
+
+          try {
+            await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+            await waitSetup();
+            for (const name of ['Ayşe', 'Mert']) {
+              const before = await page.locator('.setup-player').count();
+              await page.locator('.add-player input').fill(name);
+              await page.locator('.add-player button[type="submit"]').click();
+              await page.waitForFunction(n => document.querySelectorAll('.setup-player').length === n, before + 1);
+            }
+            await page.locator('button:has-text("Oturumu Başlat")').click();
+            await page.waitForSelector('.game-header .header-actions button:has-text("Yeni Oturum")');
+            check(await page.locator('.player-card .balance').count() === 2, 'aktif oturum açıldı (2 oyuncu)');
+
+            // İlerleme üret: Ayşe Başlangıçtan geçsin (+200), Emlak'ta id1 Mert'e atansın.
+            await page.locator('button:has-text("Başlangıçtan Geçti")').first().click();
+            await page.waitForTimeout(200);
+            const beforeCancelBal = (await page.locator('.player-card .balance').nth(0).textContent() || '').trim();
+            const persistedBefore = await page.evaluate(readState);
+            check(persistedBefore?.isSessionStarted === true && persistedBefore.gameLog.length >= 2,
+              'ilerleme state-v3 içinde aktif oturum olarak kayıtlı', `log=${persistedBefore?.gameLog?.length}`);
+
+            // Yeniden yüklemede aktif oturum geri gelmeli (taban davranış).
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await page.waitForSelector('.game-header .header-actions button:has-text("Yeni Oturum")', { timeout: 60000 });
+            const resumedBal = (await page.locator('.player-card .balance').nth(0).textContent() || '').trim();
+            check(resumedBal === beforeCancelBal, 'yeniden yüklemede aktif oturum korunur', `${resumedBal} vs ${beforeCancelBal}`);
+
+            // 1a) Onay İPTAL: oturum kapanmamalı.
+            dialogChoice = 'dismiss';
+            await page.locator('.header-actions button:has-text("Yeni Oturum")').click();
+            await page.waitForTimeout(400);
+            check(await page.locator('.game-header').count() === 1 && await page.locator('.setup-panel').count() === 0,
+              'onay iptal edilince oyun ekranı kalır');
+            const afterCancelBal = (await page.locator('.player-card .balance').nth(0).textContent() || '').trim();
+            check(afterCancelBal === beforeCancelBal, 'onay iptal edilince bakiye/ilerleme korunur', afterCancelBal);
+
+            // 1b) Onay KABUL: oturum kapanmalı ve kurulum/oyuncu ekranı açılmalı.
+            dialogChoice = 'accept';
+            await page.locator('.header-actions button:has-text("Yeni Oturum")').click();
+            await waitSetup();
+            check(await page.locator('.game-header').count() === 0, 'onaylanınca oyun ekranı kapanır');
+            check(await page.locator('.add-player input').count() === 1 && await page.locator('button:has-text("Oturumu Başlat")').count() === 1,
+              'başlangıç / oyuncu kurulum ekranı açılır');
+            check(dialogs.some(m => m.includes('sıfırlansın mı') && m.includes('Geçmiş korunur')),
+              'kullanıcıya sıfırlama onayı soruldu', JSON.stringify(dialogs));
+            const setupPlayers = await page.locator('.setup-player').allInnerTexts();
+            check(setupPlayers.length === 2 && setupPlayers[0].includes('Ayşe') && setupPlayers[1].includes('Mert'),
+              'oyuncu listesi kurulumda korunur', JSON.stringify(setupPlayers));
+
+            await page.waitForTimeout(500);
+            const after = await page.evaluate(readState);
+            check(after?.isSessionStarted === false, 'state-v3: isSessionStarted=false');
+            check(after?.players?.length === 2 && after.players.every(p => p.balance === 1500),
+              'state-v3: bakiyeler başlangıç değerine döndü', JSON.stringify(after?.players?.map(p => p.balance)));
+            check((after?.properties?.filter(p => p.ownerId !== null && p.ownerId !== 0 && p.ownerId !== undefined).length ?? -1) === 0,
+              'state-v3: sahiplikler sıfırlandı');
+            check((after?.gameLog?.length ?? 99) < persistedBefore.gameLog.length,
+              'state-v3: önceki oturumun işlem günlüğü taşınmadı', `${after?.gameLog?.length} < ${persistedBefore.gameLog.length}`);
+
+            // Yeniden yükleme: kapanan oturum dirilmemeli, kurulum kalmalı.
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await waitSetup();
+            check(await page.locator('.game-header').count() === 0 && await page.locator('.setup-player').count() === 2,
+              'yeniden yüklemede kapanan oturum dirilmez; kurulum ekranı kalır');
+          } catch (e) {
+            failed++;
+            console.log('::error::MADDE1 EXCEPTION: ' + (e?.stack || e));
+          }
+          check(errors.length === 0, 'konsol / sayfa hatası yok', JSON.stringify(errors));
+          check(httpErrors.size === 0, 'HTTP 4xx/5xx yok', JSON.stringify([...httpErrors]));
+          console.log(`MADDE1 SONUC: ${passed} gecti, ${failed} kaldi`);
+          await browser.close();
+          if (failed > 0) process.exit(1);
+          JS
+          CHROME_BIN="$CHROME_BIN" node /tmp/v-e2e/item1.mjs
