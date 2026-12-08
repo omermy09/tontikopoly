@@ -1043,7 +1043,12 @@ jobs:
           
             const banner = page.locator('.winner-announcement[data-winner-announcement="true"]');
             await banner.waitFor({ timeout: 10000 });
-            await page.waitForFunction(() => window.scrollY === 0);
+            await page.waitForFunction(() => {
+              const el = document.querySelector(".winner-announcement");
+              if (!el) return false;
+              const r = el.getBoundingClientRect();
+              return window.scrollY === 0 && r.top >= -1 && r.bottom <= window.innerHeight + 1;
+            }, null, { timeout: 5000 });
             check((await banner.locator(".winner-announcement-title").textContent()) === "Mehmet kazandı! Hedefe ulaştı",
               "kurulum ekranında büyük kazanan duyurusu");
             const bannerText = await banner.textContent();
@@ -1078,6 +1083,16 @@ jobs:
             await noHorizontalOverflow(page, ".winner-announcement", "1280 px kazanan bandı");
             await page.setViewportSize({ width: 320, height: 760 });
             await noHorizontalOverflow(page, ".winner-announcement", "320 px kazanan bandı");
+            await page.setViewportSize({ width: 320, height: 420 });
+            const shortView = await page.evaluate(async () => {
+              window.scrollTo(0, document.body.scrollHeight);
+              window.tontik.revealTop();
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+              const r = document.querySelector(".winner-announcement").getBoundingClientRect();
+              return { top: r.top, bottom: r.bottom, h: window.innerHeight, doc: document.documentElement.scrollWidth };
+            });
+            check(shortView.top >= -1 && shortView.top < shortView.h && shortView.doc <= 321,
+              "320×420 kısa ekranda revealTop bandı görünür alanda tutar, yatay taşma yok", JSON.stringify(shortView));
           });
           
           // ── 5) Miras: hedef altına düşen elenmez + özel hedefte ortak kazanan ──

@@ -1,6 +1,7 @@
 @implements IDisposable
 @inject GameSession Session
 @inject PhotoStore Photos
+@inject IJSRuntime JS
 
 <section class="setup">
     <header class="hero">
@@ -235,6 +236,7 @@
     private GameMode _mode = GameMode.Klasik;
     private int _targetRounds = GameData.YildirimDefaultRounds;
     private int _targetWealth = GameData.MirasDefaultTargetWealth;
+    private string? _revealedWinner;
     private bool _showTemplateEditor;
     private bool _templateCustomized;
     private string? _templateMessage;
@@ -274,6 +276,32 @@
             _targetWealth = Session.State.TargetWealth;
         StateHasChanged();
     });
+
+    /// <summary>
+    /// Miras otomatik bitişinde kullanıcı oyun içinde aşağı kaydırılmış olabilir: kazanan bandı
+    /// DOM'a gerçekten basıldıktan sonra sayfayı başa (kısa ekranda banda) bir kez getirir.
+    /// </summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Session.WinnerAnnouncement is not { Length: > 0 } headline)
+        {
+            _revealedWinner = null;
+            return;
+        }
+
+        if (_revealedWinner == headline)
+            return;
+
+        _revealedWinner = headline;
+        try
+        {
+            await JS.InvokeVoidAsync("tontik.revealTop");
+        }
+        catch
+        {
+            // Kaydırma desteklenmese de duyuru kurulum ekranının en üstünde yer alır.
+        }
+    }
 
     private void ApplyModeOptions()
     {

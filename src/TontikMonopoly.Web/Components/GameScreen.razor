@@ -625,24 +625,9 @@ else if (_showEnd)
             Session.Announcement = $"Oturum anılara kaydedildi, anı dosyası indirildi. Geçmiş sekmesinde {History.Memories.Count} anı var.";
         }
 
+        // Kazanan bandını görünür alana kaydırma, bant DOM'a basıldığında SetupScreen.OnAfterRenderAsync yapar.
         Engine.PrepareNewSession();
         _tab = "gecmis";
-
-        if (Session.WinnerAnnouncement is not null)
-            await RevealTopAsync();
-    }
-
-    private async Task RevealTopAsync()
-    {
-        try
-        {
-            await Task.Yield();
-            await JS.InvokeVoidAsync("tontik.revealTop");
-        }
-        catch
-        {
-            // Kaydırma desteklenmese de duyuru kurulum ekranının en üstünde yer alır.
-        }
     }
 
     private async Task ScheduleCelebrationAsync(SessionMemory memory)
