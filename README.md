@@ -15,7 +15,7 @@ Tahta, piyonlar ve zar masada kalır; para, tapu, kira, kart ve oyun özeti Tont
 
 - **Kurulum ve üyelik yok:** Bağlantıyı telefon, tablet veya bilgisayar tarayıcısında açıp oynamaya başlarsınız. Masada tek bir cihaz yeterlidir.
 - **Tahtayı değil hesabı tutar:** Uygulama zar atmaz, piyon hareket ettirmez ve Klasik modda sıra takip etmez. Bankacı işlemi birkaç dokunuşla kaydeder.
-- **Kütahya temalı 40 kare:** Renk dağılımı ve kural yapısı klasik Monopoly düzenini korur; kareler Kütahya'dan yer ve isimlerle adlandırılmıştır.
+- **Özelleştirilmiş 40 kare:** Renk dağılımı ve kural yapısı klasik Monopoly düzenini korur; kareler özel isimlerle hazırlanmıştır.
 - **Cihazda saklanır, sunucu yoktur:** Bakiyeler, tapular, fotoğraflar ve anılar yalnızca kullandığınız tarayıcıda tutulur; hiçbir fotoğraf veya veri bir sunucuya gönderilmez.
 
 ### Hızlı başlangıç
@@ -95,7 +95,7 @@ Tahta, piyonlar ve zar masada kalır; para, tapu, kira, kart ve oyun özeti Tont
 
 - **A companion for your physical Monopoly board:** The board, tokens, and dice stay on the table; Tontikopoly keeps track of balances, title deeds, rent, cards, and session summaries.
 - **No install or sign-up:** Open the [live app](https://omermy09.github.io/tontikopoly/) in a phone, tablet, or computer browser. One shared device is enough for the whole table.
-- **Kütahya-themed 40 spaces:** The color layout and rules follow classic Monopoly, with spaces named after places and figures from Kütahya, Türkiye.
+- **Customized 40-space board:** The color layout and rules follow classic Monopoly, with custom names for the spaces.
 - **Private by design:** There is no backend server. Game state, photos, and memories stay in your browser's local storage.
 
 ### Quick start

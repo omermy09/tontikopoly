@@ -7,7 +7,7 @@
 
 ### README eklendi (2026-12-06)
 
-- Kullanıcı isteğiyle köke iki dilli **`README.md`** eklendi: önce **Türkçe**, altta **English**. Sade dille ürün tanımı, canlı bağlantı, hızlı başlangıç, Klasik/Yıldırım/Miras tablosu (tur sayacı, net servet formülü, %75/%50 ve %80/%125 oranları, eşitlik akışı), Monopoly kuralları (satın alma/açık artırma yok, kira, eşit inşa, ipotek +%10 işlem ücreti, Kamu Fonu satışı, Kodes ve 2 çıkış kartı, Nasip 6–8/11 ve Kamu Fonu 5, vergiler, Ücretsiz Otopark, manuel iflas), sekmeler/özellikler, IndexedDB + JSON yedekleme ve gizlilik notları ile kısa teknik/çalıştırma bilgisi yer alır. Her iki dilde de zorunlu terminoloji korundu (yasaklı terim taraması temiz). Yalnızca dokümantasyon değişti; kaynak koda dokunulmadı.
+- Kullanıcı isteğiyle köke iki dilli **`README.md`** eklendi: önce **Türkçe**, altta **English**. Sade dille ürün tanımı, canlı bağlantı, hızlı başlangıç, Klasik/Yıldırım/Miras tablosu (tur sayacı, net servet formülü, %75/%50 ve %80/%125 oranları, eşitlik akışı), Monopoly kuralları (satın alma/açık artırma yok, kira, eşit inşa, ipotek +%10 işlem ücreti, Kamu Fonu satışı, Kodes ve 2 çıkış kartı, Nasip 6–8/11 ve Kamu Fonu 5, vergiler, Ücretsiz Otopark, manuel iflas), sekmeler/özellikler, IndexedDB + JSON yedekleme ve gizlilik notları ile kısa teknik/çalıştırma bilgisi yer alır. Her iki dilde de zorunlu terminoloji korundu (yasaklı terim taraması temiz). Yalnızca dokümantasyon değişti; kaynak koda dokunulmadı. Kullanıcı düzeltmesiyle TR/EN metindeki "Kütahya temalı / Kütahya-themed" ifadesi kaldırılıp **"Özelleştirilmiş / Customized"** olarak değiştirildi.
 
 ### Masaüstü taşma + eski CSS önbelleği düzeltmesi (2026-12-06)
 
