@@ -9,6 +9,8 @@
 
 Kullanıcı isteği: *"tüm bu yerleri özelleştirilebilir yap herkes kendine özel tontikopoly yapsın"* (ve README'de "Kütahya temalı" yerine **"özelleştirilmiş / customized"** denmesi; README düzeltmesi PR #4 / `58d82c7` ile canlıya alındı, Pages koşusu `48032897811` başarılı). Yeni proje/klasör/paket eklenmedi; mevcut `Core/Models`, `Core/Services`, `Web/Components`, `Web/Services` genişletildi.
 
+**Teslim:** **PR #5** (`https://github.com/omermy09/tontikopoly/pull/5`) `MERGEABLE / CLEAN` doğrulanıp squash ile `main`'e alındı: **`64ce802a93b929e37374429f368e39e67b7ad711`** (`64ce802`). GitHub Pages Actions koşusu **`48040225460`** build + deploy **success** (canlı: `https://omermy09.github.io/tontikopoly/`). `main` ağacında geçici doğrulama dosyası yok; 6 geçici doğrulama koşusu silindi.
+
 - **Model ve sınırlar (`GameData` tek varsayılan kaynak olmaya devam eder):**
   - `Models/GameSettings.cs`: `StartMoney`, `PassStartBonus`, `KodesFine` (varsayılanlar `GameData`'dan; `Normalize()` sınırlara kırpar).
   - `Models/GameTemplate.cs`: `Type = "TontikopolySablon"`, `Name`, `Settings`, `Properties (40)`, `NasipCards (16)`, `KamuFonuCards (16)`.
