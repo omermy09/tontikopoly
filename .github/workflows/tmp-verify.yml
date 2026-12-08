@@ -548,9 +548,9 @@ jobs:
               if grep -q '::error title=' /tmp/e2e-run.log 2>/dev/null; then
                 grep '::error title=' /tmp/e2e-run.log | head -2
               else
-                TRACE="$(tail -n 6 /tmp/e2e-trace.log | tr '\n' '|' | tr '%' '_' | head -c 500)"
-                OUT="$(tail -n 10 /tmp/e2e-run.log /tmp/e2e-npm.log 2>/dev/null | tr '\n' ' ' | tr '%' '_' | head -c 700)"
-                echo "::error title=E2E Adim Tanisi::rc=$rc iz=$TRACE cikti=$OUT"
+                TRACE="$(tail -n 5 /tmp/e2e-trace.log | tr '\n' '|' | tr '%' '_' | head -c 420)"
+                OUT="$(tail -n 6 /tmp/e2e-run.log /tmp/tontik-serve.log /tmp/tontik-http-errors.log 2>/dev/null | tr '\n' ' ' | tr '%' '_' | head -c 700)"
+                echo "::error title=E2E Adim Tanisi::rc=$rc READY=${READY:-NA} iz=$TRACE cikti=$OUT"
               fi
             fi
           }
@@ -570,7 +570,6 @@ jobs:
             /tmp/e2e/node_modules/.bin/playwright-core install --with-deps chromium >>/tmp/e2e-npm.log 2>&1
             echo "::notice title=Tarayici::Playwright Chromium kuruldu"
           fi
-          trap - DEBUG
           python3 /tmp/serve.py "$GITHUB_WORKSPACE/publish/wwwroot" 4173 >/tmp/tontik-serve.log 2>&1 &
           SERVER_PID=$!
           READY=0
@@ -1283,9 +1282,9 @@ jobs:
               if grep -q '::error title=' /tmp/e2e-run.log 2>/dev/null; then
                 grep '::error title=' /tmp/e2e-run.log | head -2
               else
-                TRACE="$(tail -n 6 /tmp/e2e-trace.log | tr '\n' '|' | tr '%' '_' | head -c 500)"
-                OUT="$(tail -n 10 /tmp/e2e-run.log /tmp/e2e-npm.log 2>/dev/null | tr '\n' ' ' | tr '%' '_' | head -c 700)"
-                echo "::error title=E2E Adim Tanisi::rc=$rc iz=$TRACE cikti=$OUT"
+                TRACE="$(tail -n 5 /tmp/e2e-trace.log | tr '\n' '|' | tr '%' '_' | head -c 420)"
+                OUT="$(tail -n 6 /tmp/e2e-run.log /tmp/tontik-serve.log /tmp/tontik-http-errors.log 2>/dev/null | tr '\n' ' ' | tr '%' '_' | head -c 700)"
+                echo "::error title=E2E Adim Tanisi::rc=$rc READY=${READY:-NA} iz=$TRACE cikti=$OUT"
               fi
             fi
           }
@@ -1305,7 +1304,6 @@ jobs:
             /tmp/e2e/node_modules/.bin/playwright-core install --with-deps chromium >>/tmp/e2e-npm.log 2>&1
             echo "::notice title=Tarayici::Playwright Chromium kuruldu"
           fi
-          trap - DEBUG
           python3 /tmp/serve.py "$GITHUB_WORKSPACE/publish/wwwroot" 4173 >/tmp/tontik-serve.log 2>&1 &
           SERVER_PID=$!
           READY=0
