@@ -183,8 +183,9 @@ jobs:
           using TontikMonopoly.Core.Models;
           using TontikMonopoly.Core.Services;
 
-          CultureInfo.CurrentCulture = new CultureInfo("en-US");
-          CultureInfo.CurrentUICulture = new CultureInfo("en-US");
+          // Web/Program.cs ile aynı çalışma kültürü; en-US kültür bağımsızlığı §10'da ayrıca sınanır.
+          CultureInfo.CurrentCulture = new CultureInfo("tr-TR");
+          CultureInfo.CurrentUICulture = new CultureInfo("tr-TR");
 
           int passed = 0;
           var failures = new List<string>();
@@ -422,7 +423,7 @@ jobs:
                   Ok(klasik.AssignProperty(39, 1));
                   var km = klasik.EndSession(1);
                   Check(km.FinalWealth is null && km.WinnerAnnouncement is null, "Klasik: manuel bitiş tasfiye dökümü/otomatik duyuru üretmez");
-                  Eq(39, klasik.GetProperty(39)!.OwnerId, "Klasik: manuel bitiş mülkü tasfiye etmez");
+                  Eq<int?>(1, klasik.GetProperty(39)!.OwnerId, "Klasik: manuel bitiş mülkü tasfiye etmez (39. tapu hâlâ Ayşe'de)");
                   Check(klasik.State.GameLog.Last(l => l.ActionType == GameActionType.SessionEnd).Description.Contains("Kazanan: Ayşe (1.500 TL).", StringComparison.Ordinal), "Klasik: manuel bitiş nakit yazar");
                   var noWinner = klasik.EndSession(null);
                   Check(noWinner.EffectiveWinnerIds.Count == 0 && noWinner.WinnerName == "", "Klasik: Kazanan yok");
@@ -475,7 +476,22 @@ jobs:
               {
                   var e = NewEngine(GameMode.Miras, targetWealth: 5000, names: new[] { "Ayşe", "Mehmet" });
                   Eq("1.500 TL", GameData.Tl(1500), "tr-TR: binlik nokta");
-                  Eq(63, WealthCalculator.PercentValue(50, 125), "tr-TR/en-US: yukarı yuvarlama kültürden bağımsız");
+                  Eq(63, WealthCalculator.PercentValue(50, 125), "tr-TR: yukarı yuvarlama");
+                  var appCulture = CultureInfo.CurrentCulture;
+                  var appUiCulture = CultureInfo.CurrentUICulture;
+                  try
+                  {
+                      CultureInfo.CurrentCulture = new CultureInfo("en-US");
+                      CultureInfo.CurrentUICulture = new CultureInfo("en-US");
+                      Eq("1.500 TL", GameData.Tl(1500), "en-US altında GameData.Tl yine tr-TR");
+                      Eq(63, WealthCalculator.PercentValue(50, 125), "en-US altında yukarı yuvarlama kültürden bağımsız");
+                      AssertMirasBoardParity(e, "en-US altında Miras tablo/net paritesi");
+                  }
+                  finally
+                  {
+                      CultureInfo.CurrentCulture = appCulture;
+                      CultureInfo.CurrentUICulture = appUiCulture;
+                  }
                   Ok(e.AssignProperty(39, 1));
                   Eq(320, e.GetKamuFonuSaleValue(e.GetProperty(39)!), "Miras: Kamu Fonu satışı %80");
                   Ok(e.SellPropertyToKamuFonu(39));
