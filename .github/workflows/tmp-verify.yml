@@ -406,7 +406,7 @@ jobs:
                     var umgRes = fmt.UnmortgageProperty(1);
                     Check(umgRes.Message.Contains("-1.375 TL") && fmt.State.GameLog[^1].Description.Contains("Maliyet: 1.375 TL"), "M2: ipotek kaldırma 1.375 TL");
                     var ksRes = fmt.SellPropertyToKamuFonu(1);
-                    Check(ksRes.Message.Contains("+1.875 TL") && fmt.State.GameLog[^1].Description.Contains("Alınan: 1.875 TL"), "M2: Kamu Fonu satışı 1.875 TL");
+                    Check(ksRes.Message.Contains("+2.000 TL") && fmt.State.GameLog[^1].Description.Contains("Alınan: 2.000 TL (%80)"), "M2: Miras Kamu Fonu satışı %80 = 2.000 TL", ksRes.Message + " | " + fmt.State.GameLog[^1].Description);
                     fmt.AssignProperty(5, fa.Id);
                     fmt.AssignProperty(15, fa.Id);
                     var uq = fmt.CalculateRent(5, 0, RentModifier.NasipUgrakNoktasi);
@@ -462,7 +462,7 @@ jobs:
                     Eq(s3[2].PropertyValue, 2000, "M5: Ayşe Uğrak tapu fiyatı 2.000");
                     Eq(bw.State.Properties.Count(p => p.HasOwner),
                         bw.State.Players.Sum(pl => bw.State.Properties.Count(p => p.OwnerId == pl.Id)), "M3: sahipli sayısı tüm oyuncuların toplamı");
-                    Eq(bw.State.Properties.Count(p => p.HasOwner), 4, "M3: 4 / 40");
+                    Eq(bw.State.Properties.Count(p => p.HasOwner), 3, "M3: Mert 2 + Ayşe 1 = 3 / 40");
                     bw.BankTransaction(bc.Id, -8000, "borç");
                     var s4 = WealthCalculator.CalculateBoardStanding(bw.State.Players, bw.State.Properties);
                     Eq(s4[2].PlayerId, bc.Id, "M5: eksi bakiye sona düşer");
