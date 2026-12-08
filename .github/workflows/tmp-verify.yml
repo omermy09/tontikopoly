@@ -1687,9 +1687,11 @@ jobs:
               }));
               check(offState.balances.length === 2 && offState.balances.every(b => b === '12.500 TL') && offState.wealthTitle === 'Servet Tablosu' && offState.errorUi === 'none',
                 'M4: internet KAPALIYKEN yeni sekme tam uygulamayı + kayıtlı oturumu + Servet Tablosunu açar', JSON.stringify(offState));
-              await offlinePage.goto(BASE + 'index.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
+              await offlinePage.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
               await offlinePage.waitForSelector('.board-wealth-table tbody tr', { timeout: 45000 });
-              check(await offlinePage.locator('.player-card').count() === 2, 'M4: çevrimdışı index.html gezinmesi de çalışır');
+              await offlinePage.goto(BASE + '?cevrimdisi=1', { waitUntil: 'domcontentloaded', timeout: 30000 });
+              await offlinePage.waitForSelector('.board-wealth-table tbody tr', { timeout: 45000 });
+              check(await offlinePage.locator('.player-card').count() === 2, 'M4: çevrimdışı yeniden yükleme + sorgulu gezinme de çalışır');
               check(offlineErrors.length === 0, 'M4: çevrimdışı açılışta konsol/sayfa hatası yok', JSON.stringify(offlineErrors));
             } finally {
               await context.setOffline(false);
@@ -1702,7 +1704,8 @@ jobs:
             failed++;
             console.log('::error::M2-7 EXCEPTION: ' + String(err?.stack || err).split('\n').slice(0, 4).join(' | '));
             try {
-              const snap = await page.evaluate(() => ({
+              const snapPage = (typeof offlinePage !== 'undefined' && offlinePage && !offlinePage.isClosed()) ? offlinePage : page;
+              const snap = await snapPage.evaluate(() => ({
                 url: location.href,
                 overlay: document.querySelector('.overlay')?.textContent?.replace(/\s+/g, ' ').slice(0, 250) || null,
                 body: document.body.innerText.replace(/\s+/g, ' ').slice(0, 500)
