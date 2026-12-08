@@ -61,7 +61,7 @@ Kurallar:
 - **Kartlar:** 16 Nasip + 16 Kamu Fonu. Deste bitince kullanılan kartlar karıştırılıp yeniden konur.
 - **Açık artırma yok.** Satın almayan oyuncu mülkü Kamu Fonu'na bırakır.
 - **Kamu Fonu'na satış:** Oyuncu kendi mülkünü Kamu Fonu'na satabilir; bedelin **%75'ini** alır. Mülk sahipsiz kalır. Ev/konak varsa önce satılmalı; ipotekli mülk satılamaz.
-- **Nasip 6–7:** En yakın Uğrak Noktası'na gidilir; kira **1.5 kat** alınır, küsurat yukarı yuvarlanır.
+- **Nasip 6–7:** En yakın Uğrak Noktası'na gidilir; kira **1,5 kat** alınır, küsurat yukarı yuvarlanır.
 - **Nasip 8:** En yakın Kamu Hizmeti'ne gidilir. Başkasının mülküyse yeniden zar atılır ve toplamın **10 katı** ödenir. Sahipsizse satın alma teklifi çıkar.
 - Nasip 11 ve Kamu Fonu 5: Kodes'ten ücretsiz çıkış kartı.
 
@@ -72,7 +72,11 @@ Kurallar:
 - Fotoğraflar tarayıcıda saklanır; sunucuya gönderilmez.
 - Mobil öncelikli, responsive tasarım. iOS Safari, Android Chrome ve Windows tarayıcılarında çalışır.
 - Uygulama bir tahta çizici değil, **bankacı panelidir**. Tahta görünümü ancak kullanıcı isterse eklenir.
-- Ses varsayılan olarak yoktur; hafif CSS animasyonları kullanılabilir.
+- Ses varsayılan olarak yoktur; hafif animasyonlar kullanılabilir. **Kullanıcının açık isteğiyle tek istisna:** oturum bitirilip kazanan seçildiğinde 2–6 sn rastgele gecikmeyle kısa kanvas konfetisi + kısık/kısa WebAudio kutlama ezgisi (`window.tontik.celebrate`; “Kazanan yok”ta çalışmaz).
+- Sayı ve para biçimi her yerde **`tr-TR`**’dir (`1.500 TL`, `1,5 kat`); ortak kültür `GameData.TrCulture`, uygulama kültürü `Program.cs`’te ayarlanır.
+- Tema: seçim yoksa `prefers-color-scheme`; oyun üst çubuğundaki **Açık / Koyu** düğmesi `localStorage["tontik-theme"]` + `<html data-theme>` ile kalıcıdır.
+- PWA: `wwwroot/manifest.json`, `icon-192.png`, `icon-512.png`, `wwwroot/sw.js`; `deploy.yml` yayında tüm sıkıştırılmamış dosyaları ve içerik parmak izini `sw.js` yer tutucularına gömer (`__TONTIK_BUILD_ID__`, `/* __TONTIK_PRECACHE__ */`). Alt yol `/tontikopoly/` için tüm bağlar göreli/`document.baseURI`/`registration.scope` tabanlıdır.
+- Canlı **Servet Tablosu** (`WealthCalculator.CalculateBoardStanding`, `BoardWealthEntry`) = `Balance + Σ Property.Price` (azalan); Yıldırım/Miras `WealthCalculator.Calculate` net servet formülünü değiştirmez.
 - Yapay zekâ bankacı varsayılan olarak harici API kullanmaz; kural motoru işlemleri yönetir ve günlükte açıklar.
 
 ## 6. Geliştirme Kuralları
@@ -90,7 +94,7 @@ Kurallar:
 - Arayüz teknolojisi: Blazor WebAssembly, statik hosting.
 - Oyun modu: aynı cihazda sırayla.
 - Fotoğraf: opsiyonel, baş harf yedeği, IndexedDB.
-- Ses: yok. Animasyon: hafif.
+- Ses: varsayılan yok; yalnızca kullanıcı onaylı oturum sonu kazanan kutlaması (kısa/kısık ezgi + konfeti, 2–6 sn rastgele gecikme). Animasyon: hafif.
 - AI bankacı: kural motoru + açıklamalı günlük; harici AI yok.
 - Şehir/renk grupları: mevcut dağılım ve üyelikler korunur; adlar ve ekonomik değerler şablonla özelleştirilebilir.
 - Kayıt: IndexedDB + JSON dışa/içe aktarma.

@@ -1,9 +1,51 @@
+using System.Globalization;
 using TontikMonopoly.Core.Models;
 
 namespace TontikMonopoly.Core.Data
 {
     public static class GameData
     {
+        /// <summary>
+        /// Tüm sayı/para metinlerinin ortak kültürü: 1.500 TL, 1,5 kat. Gerçek ICU verisi
+        /// olsun ya da daraltılmış/sabit kültürle derlenmiş olsun ayırıcılar açıkça tr-TR'dir.
+        /// </summary>
+        public static CultureInfo TrCulture { get; } = CreateTrCulture();
+
+        private static CultureInfo CreateTrCulture()
+        {
+            CultureInfo culture;
+            try
+            {
+                culture = new CultureInfo("tr-TR");
+            }
+            catch (CultureNotFoundException)
+            {
+                culture = new CultureInfo("");
+            }
+
+            var number = culture.NumberFormat;
+            number.NumberDecimalSeparator = ",";
+            number.NumberGroupSeparator = ".";
+            number.NumberGroupSizes = new[] { 3 };
+            number.NumberNegativePattern = 1; // -n
+            number.CurrencyDecimalSeparator = ",";
+            number.CurrencyGroupSeparator = ".";
+            number.CurrencyGroupSizes = new[] { 3 };
+            number.PercentDecimalSeparator = ",";
+            number.PercentGroupSeparator = ".";
+            return CultureInfo.ReadOnly(culture);
+        }
+
+        /// <summary>Tam TL: 1500 → "1.500 TL", -40 → "-40 TL".</summary>
+        public static string Tl(int amount) => amount.ToString("N0", TrCulture) + " TL";
+
+        /// <summary>İşaretli tam TL: 1500 → "+1.500 TL", -1500 → "-1.500 TL", 0 → "0 TL".</summary>
+        public static string SignedTl(int amount) =>
+            (amount > 0 ? "+" : "") + Tl(amount);
+
+        /// <summary>Yüzde olarak verilen çarpanı tr-TR ondalığıyla yazar: 150 → "1,5".</summary>
+        public static string RatioText(int percent) => (percent / 100m).ToString("0.##", TrCulture);
+
         // Tahta dizilimi - 40 kare (0-39 index)
         public static readonly Property[] BoardProperties = new Property[]
         {
@@ -681,8 +723,8 @@ namespace TontikMonopoly.Core.Data
             new Card { Id = 3, Type = CardType.Nasip, Title = "Cep İstasyonu'na Yolculuk", Description = "Cep İstasyonu'na (6. kare) ilerle (Başlangıçtan geçerse +200 TL).", ActionType = CardActionType.GoToProperty, TargetPosition = 5 },
             new Card { Id = 4, Type = CardType.Nasip, Title = "Sera Kütahya AVM'ye Git", Description = "Sera Kütahya AVM'ye (25. kare) ilerle (Başlangıçtan geçerse +200 TL).", ActionType = CardActionType.GoToProperty, TargetPosition = 24 },
             new Card { Id = 5, Type = CardType.Nasip, Title = "İstiklal Mahallesi'ne İlerle", Description = "İstiklal Mahallesi'ne (15. kare) ilerle (Başlangıçtan geçerse +200 TL).", ActionType = CardActionType.GoToProperty, TargetPosition = 14 },
-            new Card { Id = 6, Type = CardType.Nasip, Title = "En Yakın Uğrak Noktasına İlerle", Description = "En yakın Uğrak Noktası'na git. Sahibi varsa normal kiranın 1.5 katını öde; küsurat yukarı yuvarlanır.", ActionType = CardActionType.GoToNearestUgrakNoktasi },
-            new Card { Id = 7, Type = CardType.Nasip, Title = "En Yakın Uğrak Noktasına İlerle", Description = "En yakın Uğrak Noktası'na git. Sahibi varsa normal kiranın 1.5 katını öde; küsurat yukarı yuvarlanır.", ActionType = CardActionType.GoToNearestUgrakNoktasi },
+            new Card { Id = 6, Type = CardType.Nasip, Title = "En Yakın Uğrak Noktasına İlerle", Description = "En yakın Uğrak Noktası'na git. Sahibi varsa normal kiranın 1,5 katını öde; küsurat yukarı yuvarlanır.", ActionType = CardActionType.GoToNearestUgrakNoktasi },
+            new Card { Id = 7, Type = CardType.Nasip, Title = "En Yakın Uğrak Noktasına İlerle", Description = "En yakın Uğrak Noktası'na git. Sahibi varsa normal kiranın 1,5 katını öde; küsurat yukarı yuvarlanır.", ActionType = CardActionType.GoToNearestUgrakNoktasi },
             new Card { Id = 8, Type = CardType.Nasip, Title = "En Yakın Kamu Hizmetine İlerle", Description = "En yakın Kamu Hizmeti'ne git. Sahibi varsa yeniden zar at ve toplamın 10 katını öde. Sahipsizse satın alma teklifi çıkar.", ActionType = CardActionType.GoToNearestKamuHizmeti },
             new Card { Id = 9, Type = CardType.Nasip, Title = "Kâr Payı Dağıtımı", Description = "Kamu Fonu'ndan +50 TL al.", ActionType = CardActionType.ReceiveMoney, MoneyAmount = 50 },
             new Card { Id = 10, Type = CardType.Nasip, Title = "Tasarruf ve Bereket Ödülü", Description = "Kamu Fonu'ndan +150 TL al.", ActionType = CardActionType.ReceiveMoney, MoneyAmount = 150 },

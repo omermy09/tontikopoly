@@ -28,10 +28,10 @@ jobs:
       - name: Yayınla
         run: dotnet publish src/TontikMonopoly.Web/TontikMonopoly.Web.csproj -c Release -o publish
 
-      - name: Pages taban yolu + CSS önbellek kırıcı (içerik parmak izi)
+      - name: Pages taban yolu + CSS/PWA önbellek kırıcı (içerik parmak izi)
         run: |
           python3 - <<'PY'
-          import hashlib, pathlib
+          import hashlib, json, pathlib
           root = pathlib.Path('publish/wwwroot')
           css = root / 'css' / 'app.css'
           digest = hashlib.sha256(css.read_bytes()).hexdigest()[:12]
@@ -46,7 +46,34 @@ jobs:
           old = 'href="css/app.css"'
           assert old in html, 'app.css bağlantısı bulunamadı'
           index.write_text(html.replace(old, f'href="css/app.css?v={digest}"', 1), encoding='utf-8')
-          print(f'base=/tontikopoly/ app.css?v={digest}')
+
+          # PWA: yayımlanan tüm sıkıştırılmamış dosyalar (.br/.gz kopyaları hariç) servis
+          # çalışanının önbellek listesine gömülür; sürüm kimliği dosya yolu + içerik özetinden
+          # türetilir, böylece her yayın yeni önbellek kurup eskisini temizler.
+          excluded = {'sw.js', '404.html'}
+          assets = sorted(
+              p for p in root.rglob('*')
+              if p.is_file()
+              and p.suffix not in {'.br', '.gz'}
+              and p.relative_to(root).as_posix() not in excluded
+          )
+          paths = [p.relative_to(root).as_posix() for p in assets]
+          for required in ('index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'css/app.css'):
+              assert required in paths, f'PWA zorunlu dosya eksik: {required}'
+          fingerprint = hashlib.sha256()
+          for asset, rel in zip(assets, paths):
+              fingerprint.update(rel.encode('utf-8'))
+              fingerprint.update(b'\0')
+              fingerprint.update(hashlib.sha256(asset.read_bytes()).digest())
+          build_id = fingerprint.hexdigest()[:12]
+          sw = root / 'sw.js'
+          sw_text = sw.read_text(encoding='utf-8')
+          assert '"__TONTIK_BUILD_ID__"' in sw_text and '/* __TONTIK_PRECACHE__ */' in sw_text, 'sw.js yer tutucuları bulunamadı'
+          sw_text = sw_text.replace('"__TONTIK_BUILD_ID__"', json.dumps(build_id), 1)
+          sw_text = sw_text.replace('/* __TONTIK_PRECACHE__ */', ',\n    '.join(json.dumps(p, ensure_ascii=False) for p in paths), 1)
+          sw.write_text(sw_text, encoding='utf-8')
+          total_mb = sum(p.stat().st_size for p in assets) / (1024 * 1024)
+          print(f'base=/tontikopoly/ app.css?v={digest} pwa={build_id} ({len(paths)} dosya, {total_mb:.1f} MB)')
           PY
 
       - name: Bilinmeyen yollar için SPA yedeği

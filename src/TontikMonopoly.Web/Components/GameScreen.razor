@@ -3,10 +3,30 @@
 @inject PhotoStore Photos
 @inject HistoryStore History
 @inject ArchiveExporter Exporter
+@inject IJSRuntime JS
 
 <header class="game-header">
     <div class="brand">Tontikopoly <span>@(State.BoardName == GameData.DefaultBoardName ? "Dijital Bankacı" : State.BoardName)</span></div>
     <div class="header-actions">
+        <button class="btn ghost theme-toggle" type="button"
+                title="@ThemeToggleLabel" aria-label="@ThemeToggleLabel" aria-pressed="@_isDark"
+                @onclick="ToggleThemeAsync">
+            @if (_isDark)
+            {
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4" />
+                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+                </svg>
+                <span>Açık</span>
+            }
+            else
+            {
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+                </svg>
+                <span>Koyu</span>
+            }
+        </button>
         <button class="btn ghost" type="button" @onclick="ExportAsync">Dışa Aktar</button>
         <label class="btn ghost file-btn">
             İçe Aktar
@@ -98,6 +118,14 @@
             </div>
         </article>
     }
+</section>
+
+<section class="panel board-wealth-panel" aria-label="Servet Tablosu">
+    <div class="panel-head">
+        <h2>Servet Tablosu</h2>
+        <span class="muted small">Nakit + mülklerin tapu fiyatı · azalan</span>
+    </div>
+    <WealthTable BoardRows="_boardStanding" />
 </section>
 
 <nav class="tab-nav" aria-label="Bölümler">
@@ -221,9 +249,14 @@ else if (_showEnd)
     private string? _message;
     private bool _messageIsError;
     private Dictionary<int, WealthBreakdown> _wealthByPlayer = new();
+    private IReadOnlyList<BoardWealthEntry> _boardStanding = Array.Empty<BoardWealthEntry>();
+    private bool _isDark;
+    private int _themeSubscription;
+    private DotNetObjectReference<GameScreen>? _themeRef;
 
     private GameEngine Engine => Session.Engine;
     private GameState State => Engine.State;
+    private string ThemeToggleLabel => _isDark ? "Açık temaya geç" : "Koyu temaya geç";
     private int OwnedCount => State.Properties.Count(p => p.HasOwner);
     private string BankerName => Engine.GetPlayer(Engine.BankerPlayerId)?.Name ?? "Bankacı";
     private string LastUndoText => Engine.UndoDescriptions.FirstOrDefault() ?? "Son işlemi geri al";
@@ -256,7 +289,7 @@ else if (_showEnd)
 
     private string ModeInfoText => Engine.Rules.HasWealthTarget
         ? $"Net servet = nakit + mülk (%{Engine.Rules.PropertyValuePercent}) + ev/konak (%{Engine.Rules.StructureWealthPercent}) − ipotek kaldırma. Tur, {BankerName} Başlangıçtan geçince ilerler."
-        : $"Tur, {BankerName} Başlangıçtan geçtiğinde (+{Engine.PassStartBonus} TL) birer birer ilerler.";
+        : $"Tur, {BankerName} Başlangıçtan geçtiğinde (+{Engine.PassStartBonus:N0} TL) birer birer ilerler.";
 
     protected override void OnInitialized()
     {
@@ -265,11 +298,53 @@ else if (_showEnd)
         History.Changed += OnHistoryChanged;
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        try
+        {
+            var theme = await JS.InvokeAsync<ThemeState>("tontik.theme.getState");
+            _isDark = theme.Dark;
+            _themeRef = DotNetObjectReference.Create(this);
+            _themeSubscription = await JS.InvokeAsync<int>("tontik.theme.subscribe", _themeRef);
+            await InvokeAsync(StateHasChanged);
+        }
+        catch
+        {
+            // JS köprüsüne ulaşılamazsa CSS sistem temasıyla çalışmaya devam eder.
+        }
+    }
+
+    [JSInvokable]
+    public void OnThemeChanged(bool dark)
+    {
+        if (_isDark == dark)
+            return;
+
+        _isDark = dark;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ToggleThemeAsync()
+    {
+        try
+        {
+            _isDark = await JS.InvokeAsync<bool>("tontik.theme.setPreference", _isDark ? "light" : "dark");
+        }
+        catch
+        {
+            _isDark = !_isDark;
+        }
+    }
+
     private void RefreshWealth()
     {
         _wealthByPlayer = Engine.Rules.ShowsWealth
             ? Engine.GetStandings().ToDictionary(w => w.PlayerId)
             : new Dictionary<int, WealthBreakdown>();
+        _boardStanding = WealthCalculator.CalculateBoardStanding(State.Players, State.Properties);
     }
 
     private WealthBreakdown? WealthOf(int playerId) =>
@@ -349,6 +424,9 @@ else if (_showEnd)
 
     private async Task SaveMemoryAndResetAsync(SessionMemory memory)
     {
+        if (memory.EffectiveWinnerIds.Count > 0)
+            await ScheduleCelebrationAsync(memory);
+
         memory.Photos = new Dictionary<int, string>(Photos.Snapshot());
 
         await History.AddAsync(memory);
@@ -366,6 +444,27 @@ else if (_showEnd)
 
         Engine.PrepareNewSession();
         _tab = "gecmis";
+    }
+
+    private async Task ScheduleCelebrationAsync(SessionMemory memory)
+    {
+        var names = memory.EffectiveWinnerIds
+            .Select(id => memory.State.Players.FirstOrDefault(p => p.Id == id)?.Name)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => name!)
+            .ToList();
+        string winnerLabel = names.Count > 0 ? string.Join(" & ", names) : memory.WinnerName;
+
+        try
+        {
+            // Zamanlayıcı JS'tedir: PrepareNewSession GameScreen'i kapatıp kurulum ekranını
+            // açtığında da 2–6 sn rastgele gecikme yaşar; efekt kaydı/indirmeyi bekletmez.
+            await JS.InvokeVoidAsync("tontik.celebrate", winnerLabel);
+        }
+        catch
+        {
+            // Kutlama efekti çalışmasa da anı kaydı ve indirme süreci etkilenmez.
+        }
     }
 
     private async Task RequestNewSessionAsync()
@@ -456,9 +555,37 @@ else if (_showEnd)
         _messageIsError = true;
     }
 
+    private sealed class ThemeState
+    {
+        public string? Preference { get; set; }
+        public bool Dark { get; set; }
+    }
+
     public void Dispose()
     {
         Session.Changed -= OnSessionChanged;
         History.Changed -= OnHistoryChanged;
+
+        if (_themeSubscription > 0)
+        {
+            int subscription = _themeSubscription;
+            _themeSubscription = 0;
+            _ = UnsubscribeThemeAsync(subscription);
+        }
+
+        _themeRef?.Dispose();
+        _themeRef = null;
+    }
+
+    private async Task UnsubscribeThemeAsync(int subscription)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("tontik.theme.unsubscribe", subscription);
+        }
+        catch
+        {
+            // Sayfa/çalışma zamanı kapanırken abonelik tarayıcıyla birlikte düşer.
+        }
     }
 }

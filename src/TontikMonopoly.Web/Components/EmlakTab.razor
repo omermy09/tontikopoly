@@ -66,7 +66,7 @@
 <section class="panel props-panel">
     <div class="panel-head">
         <h2>Emlak</h2>
-        <span class="muted small">@OwnedCount mülk sahipli · 40 kare</span>
+        <span class="muted small">Sahipli mülk: @OwnedCount / @State.Properties.Count</span>
     </div>
 
     @foreach (var group in Groups)
@@ -137,7 +137,7 @@
                 @if (property.Type == PropertyType.Arsa)
                 {
                     <span class="summary-chip">Ev: @property.Houses / @GameData.MaxBuildingLevel</span>
-                    <span class="summary-chip">İnşa bedeli: @property.HouseCost TL</span>
+                    <span class="summary-chip">İnşa bedeli: @property.HouseCost.ToString("N0") TL</span>
                 }
                 @if (property.IsMortgaged)
                 {
@@ -167,7 +167,7 @@
                         </label>
                         <label class="field check">
                             <input type="checkbox" @bind="_chargePrice" />
-                            <span>Bedeli bakiyeden düş (@property.Price TL)</span>
+                            <span>Bedeli bakiyeden düş (@property.Price.ToString("N0") TL)</span>
                         </label>
                         <div class="field">
                             <span>&nbsp;</span>
@@ -199,15 +199,15 @@
                         <div class="inline-actions">
                             @if (property.IsMortgaged)
                             {
-                                <button class="btn ghost" type="button" disabled="@Engine.IsFinishPending" @onclick="Unmortgage">İpoteği Kaldır (@property.UnmortgageCost TL)</button>
+                                <button class="btn ghost" type="button" disabled="@Engine.IsFinishPending" @onclick="Unmortgage">İpoteği Kaldır (@property.UnmortgageCost.ToString("N0") TL)</button>
                             }
                             else
                             {
-                                <button class="btn ghost" type="button" disabled="@Engine.IsFinishPending" @onclick="Mortgage">İpotek Et (+@property.MortgageValue TL)</button>
+                                <button class="btn ghost" type="button" disabled="@Engine.IsFinishPending" @onclick="Mortgage">İpotek Et (+@property.MortgageValue.ToString("N0") TL)</button>
                             }
                             <button class="btn ghost danger" type="button" @onclick="SellToKamuFonu"
                                     disabled="@(property.IsMortgaged || property.Houses > 0 || Engine.IsFinishPending)">
-                                Kamu Fonu'na Sat (+@Engine.GetKamuFonuSaleValue(property) TL · %@Engine.Rules.PropertyValuePercent)
+                                Kamu Fonu'na Sat (+@Engine.GetKamuFonuSaleValue(property).ToString("N0") TL · %@Engine.Rules.PropertyValuePercent)
                             </button>
                         </div>
                     </div>
@@ -456,8 +456,8 @@
     private static string SquareLabel(Property property) => $"{property.Id + 1}. kare";
 
     private static string PriceLabel(Property property) =>
-        property.Type != PropertyType.OzelKare ? $"{property.Price} TL"
-        : GameData.IsFeeSquare(property.Id) ? $"Özel kare · {property.BaseRent} TL"
+        property.Type != PropertyType.OzelKare ? $"{property.Price:N0} TL"
+        : GameData.IsFeeSquare(property.Id) ? $"Özel kare · {property.BaseRent:N0} TL"
         : "Özel kare";
 
     private string SpecialSquareNote(Property property)

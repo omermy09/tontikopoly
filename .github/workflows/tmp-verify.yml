@@ -12,7 +12,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -20,13 +20,492 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Publish (mevcut kod, /tontikopoly/ alt yolu)
+      - name: Release derleme (uyarı = hata)
+        run: |
+          dotnet build TontikMonopoly.sln -c Release -p:TreatWarningsAsErrors=true | tee /tmp/build.log
+          grep -E "0 Warning|0 Error" /tmp/build.log
+
+      - name: Motor regresyonu + Madde 2/3/5/7 konsol testleri (geçici)
         run: |
           set -e
-          rm -rf /tmp/v-publish /tmp/v-site
+          rm -rf /tmp/tpl-engine
+          dotnet new console -n TplEngine -o /tmp/tpl-engine --framework net10.0 >/dev/null
+          dotnet add /tmp/tpl-engine/TplEngine.csproj reference "$GITHUB_WORKSPACE/src/TontikMonopoly.Core/TontikMonopoly.Core.csproj" >/dev/null
+          cat > /tmp/tpl-engine/Program.cs <<'CS'
+          using System.Globalization;
+          using System.Text.Json.Nodes;
+          using TontikMonopoly.Core.Data;
+          using TontikMonopoly.Core.Models;
+          using TontikMonopoly.Core.Services;
+
+          int passed = 0, failed = 0;
+          void Check(bool ok, string name, string? detail = null)
+          {
+              if (ok) { passed++; return; }
+              failed++;
+              Console.WriteLine($"::error::MOTOR FAIL: {name} {detail}");
+          }
+          void Eq<T>(T actual, T expected, string name) =>
+              Check(EqualityComparer<T>.Default.Equals(actual, expected), name, $"(beklenen={expected}, gerçek={actual})");
+
+          // A) Varsayılan şablon ve temel regresyon
+          var def = TemplateRules.CreateDefault();
+          Eq(def.Properties.Count, 40, "varsayılan 40 kare");
+          Eq(def.NasipCards.Count, 16, "varsayılan 16 Nasip");
+          Eq(def.KamuFonuCards.Count, 16, "varsayılan 16 Kamu Fonu");
+          Check(!TemplateRules.IsCustomized(def), "varsayılan şablon özel sayılmaz");
+          Check(Enumerable.Range(0, 40).All(i => def.Properties[i].Name == GameData.BoardProperties[i].Name),
+              "40 varsayılan kare adı kırpılmadan korunur");
+          Eq(GameSerializer.ToJson(TemplateRules.Normalize(def)), GameSerializer.ToJson(def), "Normalize varsayılanda idempotent");
+          Eq(def.Type, GameData.TemplateArchiveType, "şablon arşiv türü");
+
+          var reg = new GameEngine(new Random(7));
+          Check(!reg.IsTemplateCustomized, "yeni motor varsayılan şablonda");
+          Eq(reg.StartMoney, 1500, "varsayılan başlangıç");
+          Eq(reg.PassStartBonus, 200, "varsayılan geçiş");
+          Eq(reg.KodesFine, 50, "varsayılan Kodes bedeli");
+          Eq(reg.MirasMinTargetWealth, 1600, "varsayılan Miras alt sınırı");
+          Eq(reg.State.Version, "3.2", "durum sürümü 3.2");
+          var r1 = reg.AddPlayer("Ayşe")!;
+          var r2 = reg.AddPlayer("Mert")!;
+          Eq(r1.Balance, 1500, "varsayılan oyuncu bakiyesi");
+          Check(reg.StartSession(), "varsayılan oturum başlar");
+          Check(reg.AssignProperty(1, r2.Id).Success, "id1 Mert'e");
+          Eq(reg.CalculateRent(1, 0).Amount, 2, "varsayılan boş arsa kirası 2");
+          Check(reg.AssignProperty(3, r2.Id).Success, "id3 Mert'e");
+          Eq(reg.CalculateRent(1, 0).Amount, 4, "varsayılan tam set kirası 4");
+          Check(reg.MortgageProperty(3).Success, "id3 ipotek");
+          Eq(reg.CalculateRent(1, 0).Amount, 4, "ipotekli set üyesi varken diğer boş arsa 2x");
+          Eq(reg.CalculateRent(3, 0).Amount, 0, "ipotekli mülk kira getirmez");
+          var seen = new HashSet<int>();
+          for (int i = 0; i < 16; i++) seen.Add(reg.DrawCard(CardType.Nasip)!.Id);
+          Eq(seen.Count, 16, "16 çekilişte 16 farklı Nasip");
+          Eq(reg.DeckRemaining(CardType.Nasip), 0, "16 çekilişte deste biter");
+          Check(reg.DrawCard(CardType.Nasip) is not null, "17. çekiliş yenileme");
+          Eq(reg.DeckRemaining(CardType.Nasip), 15, "yenileme sonrası 15 kalır");
+          Check(reg.UndoLast().Success, "çekiliş geri alınır");
+          Eq(reg.DeckRemaining(CardType.Nasip), 16, "geri alınca deste 16");
+
+          // B) Tam özelleştirilmiş şablon
+          var t = TemplateRules.CreateDefault();
+          t.Name = "Ankara Ligi";
+          t.Settings = new GameSettings { StartMoney = 2000, PassStartBonus = 250, KodesFine = 75 };
+          for (int i = 0; i < t.Properties.Count; i++) t.Properties[i].Name = $"Özel Kare {i + 1}";
+          var pStart = t.Properties[0]; pStart.Name = "Ankara Start";
+          var p1s = t.Properties[1];
+          p1s.Name = "Kızılay"; p1s.Price = 120; p1s.BaseRent = 10; p1s.FullSetRent = 24;
+          p1s.Rent1House = 50; p1s.Rent2Houses = 140; p1s.Rent3Houses = 400; p1s.Rent4Houses = 550; p1s.RentHotel = 700; p1s.HouseCost = 60;
+          var p3s = t.Properties[3];
+          p3s.Name = "Ulus"; p3s.Price = 140; p3s.BaseRent = 12; p3s.FullSetRent = 28; p3s.HouseCost = 60;
+          t.Properties[4].Name = "Dayanışma Sandığı"; t.Properties[4].BaseRent = 150;
+          var rail = t.Properties[5];
+          rail.Name = "Gar"; rail.Price = 220; rail.RailroadRent1 = 30; rail.RailroadRent2 = 65; rail.RailroadRent3 = 130; rail.RailroadRent4 = 260;
+          t.Properties[10].Name = "Nezaret";
+          var util = t.Properties[12];
+          util.Name = "Su İdaresi"; util.Price = 160; util.UtilityMultiplier1 = 5; util.UtilityMultiplier2 = 12;
+          t.Properties[38].Name = "Lüks Harcı"; t.Properties[38].BaseRent = 180;
+          t.Properties[39].Name = "Çankaya"; t.Properties[39].Price = 450; t.Properties[39].BaseRent = 60;
+
+          t.NasipCards.First(c => c.Id == 15).Title = "Aidat";
+          t.NasipCards.First(c => c.Id == 15).MoneyAmount = 40;
+          t.NasipCards.First(c => c.Id == 15).Description = "Kamu Fonu'na 40 TL öde.";
+          t.NasipCards.First(c => c.Id == 9).MoneyAmount = 90;
+          t.NasipCards.First(c => c.Id == 14).HouseCost = 35;
+          t.NasipCards.First(c => c.Id == 14).HotelCost = 120;
+          t.NasipCards.First(c => c.Id == 16).MoneyAmount = 60;
+          t.KamuFonuCards.First(c => c.Id == 7).MoneyAmount = 25;
+
+          var pre = new GameEngine(new Random(11));
+          var prePlayer = pre.AddPlayer("Önceden")!;
+          Eq(prePlayer.Balance, 1500, "şablon öncesi oyuncu 1500");
+          Check(pre.ApplyTemplate(t).Success, "kurulumda şablon uygulanır");
+          Eq(prePlayer.Balance, 2000, "kurulumdaki oyuncu yeni başlangıca eşitlenir");
+          Check(pre.IsTemplateCustomized, "özel şablon algılanır");
+          Eq(pre.State.Properties.Count(p => TemplateRules.PropertyDiffersFromDefault(p)), 40, "40 karenin adı özel");
+
+          var eng = new GameEngine(new Random(11));
+          Check(eng.ApplyTemplate(t).Success, "Ankara Ligi uygulanır");
+          Eq(eng.State.BoardName, "Ankara Ligi", "tahta adı");
+          Eq(eng.StartMoney, 2000, "özel başlangıç");
+          Eq(eng.PassStartBonus, 250, "özel geçiş");
+          Eq(eng.KodesFine, 75, "özel Kodes bedeli");
+          Eq(eng.MirasMinTargetWealth, 2100, "özel Miras alt sınırı");
+          Check(Enumerable.Range(1, 40).All(n => eng.GetProperty(n - 1)!.Name == t.Properties[n - 1].Name), "40 kare adı uygulandı");
+          Eq(eng.GetCardSet(CardType.Nasip).First(c => c.Id == 1).MoneyAmount, 250, "Nasip GoToStart geçişle eşitlendi");
+          Eq(eng.GetCardSet(CardType.KamuFonu).First(c => c.Id == 1).MoneyAmount, 250, "KamuFonu GoToStart geçişle eşitlendi");
+          Check(eng.SetModeOptions(GameMode.Miras, 15, 1200).Success, "Miras ayar");
+          Eq(eng.State.TargetWealth, 2100, "Miras hedefi başlangıç+100'e kırpılır");
+          Check(eng.SetModeOptions(GameMode.Yildirim, 10, 3000).Success, "Yıldırım ayar");
+
+          var ayse = eng.AddPlayer("Ayşe")!;
+          var mert = eng.AddPlayer("Mert")!;
+          Eq(ayse.Balance, 2000, "Ayşe 2000 başlar");
+          Eq(mert.Balance, 2000, "Mert 2000 başlar");
+          Check(eng.StartSession(), "özel oturum başlar");
+          Check(!eng.ApplyTemplate(TemplateRules.CreateDefault()).Success, "oturum sürerken şablon kilitli");
+          Eq(eng.GetProperty(1)!.Name, "Kızılay", "kilit denemesi tahtayı bozmaz");
+
+          Check(eng.PassStart(ayse.Id).Success, "bankacı geçişi");
+          Eq(ayse.Balance, 2250, "bankacı +250 alır");
+          Eq(eng.State.CurrentRound, 2, "bankacı geçişi turu ilerletir");
+          Check(eng.UndoLast().Success, "geçiş geri alma");
+          Eq(eng.GetPlayer(ayse.Id)!.Balance, 2000, "geçiş geri alınınca 2000");
+          Eq(eng.State.CurrentRound, 1, "geçiş geri alınınca tur 1");
+          Check(eng.PassStart(mert.Id).Success, "diğer oyuncu geçişi");
+          Eq(eng.GetPlayer(mert.Id)!.Balance, 2250, "diğer oyuncu +250 alır");
+          Eq(eng.State.CurrentRound, 1, "diğer oyuncu turu ilerletmez");
+          Check(eng.UndoLast().Success, "diğer geçiş geri alma");
+
+          Check(eng.SetKodes(ayse.Id, true).Success, "Ayşe Kodes'te");
+          int beforeFine = eng.GetPlayer(ayse.Id)!.Balance;
+          Check(eng.PayKodesFine(ayse.Id).Success, "Kodes bedeli öde");
+          Eq(eng.GetPlayer(ayse.Id)!.Balance, beforeFine - 75, "Kodes bedeli 75 düşer");
+          Check(!eng.GetPlayer(ayse.Id)!.IsInKodes, "Kodes'ten çıktı");
+          Check(eng.UndoLast().Success, "Kodes bedeli geri alma");
+          Check(eng.SetKodes(ayse.Id, false).Success, "Kodes işareti kaldır");
+
+          Check(eng.AssignProperty(1, mert.Id, chargePrice: true).Success, "Kızılay bedeliyle Mert'e");
+          Eq(eng.GetPlayer(mert.Id)!.Balance, 2000 - 120, "özel tapu bedeli 120 düşer");
+          Eq(eng.CalculateRent(1, 0).Amount, 10, "özel boş kira 10");
+          Check(eng.AssignProperty(3, mert.Id).Success, "Ulus Mert'e");
+          Eq(eng.CalculateRent(1, 0).Amount, 24, "özel tam set kirası 24");
+          Check(eng.BankTransaction(mert.Id, 5000, "test").Success, "Mert'e inşa için bakiye");
+          Check(eng.BuildHouse(1).Success, "Kızılay 1 ev");
+          Eq(eng.CalculateRent(1, 0).Amount, 50, "özel 1 ev kirası 50");
+          Check(eng.BuildHouse(3).Success, "Ulus 1 ev (eşit inşa)");
+          Check(eng.BuildHouse(1).Success, "Kızılay 2 ev");
+          Eq(eng.CalculateRent(1, 0).Amount, 140, "özel 2 ev kirası 140");
+          var wMert = eng.GetWealth(mert.Id);
+          Eq(wMert.PropertyValue, (int)Math.Ceiling(120 * .75) + (int)Math.Ceiling(140 * .75), "servet özel fiyatlardan");
+          Eq(wMert.StructureValue, 3 * 30, "servet özel ev maliyetinden (%50)");
+
+          Check(eng.AssignProperty(5, mert.Id).Success && eng.AssignProperty(15, mert.Id).Success, "2 Uğrak Mert'e");
+          Eq(eng.CalculateRent(5, 0).Amount, 65, "2 Uğrak özel kira 65");
+          Eq(eng.CalculateRent(5, 0, RentModifier.NasipUgrakNoktasi).Amount, 98, "Nasip Uğrak %150 yukarı yuvarlama");
+          eng.AssignProperty(25, mert.Id); eng.AssignProperty(35, mert.Id);
+          Eq(eng.CalculateRent(5, 0).Amount, 260, "4 Uğrak özel kira 260");
+          Check(eng.AssignProperty(12, mert.Id).Success, "1 hizmet");
+          Eq(eng.CalculateRent(12, 7).Amount, 35, "özel 1 hizmet çarpanı ×5");
+          Check(eng.AssignProperty(28, mert.Id).Success, "2 hizmet");
+          Eq(eng.CalculateRent(12, 7).Amount, 84, "özel 2 hizmet çarpanı ×12");
+          Eq(eng.CalculateRent(12, 7, RentModifier.NasipKamuHizmeti).Amount, 70, "Nasip hizmet ×10 sabit");
+          Eq(eng.GetProperty(4)!.BaseRent, 150, "özel bağış tutarı");
+          Eq(eng.GetProperty(38)!.BaseRent, 180, "özel vergi tutarı");
+          Eq(eng.GetProperty(1)!.MortgageValue, 60, "özel ipotek %50");
+          Eq(eng.GetProperty(1)!.UnmortgageCost, 66, "özel ipotek kaldırma +%10");
+
+          var aidat = eng.GetCardSet(CardType.Nasip).First(c => c.Id == 15);
+          Eq(eng.PreviewCard(aidat, ayse.Id).Amount, -40, "özel PayMoney önizleme -40");
+          int beforeAidat = eng.GetPlayer(ayse.Id)!.Balance;
+          Check(eng.ApplyCard(aidat, ayse.Id).Success, "özel PayMoney uygulanır");
+          Eq(eng.GetPlayer(ayse.Id)!.Balance, beforeAidat - 40, "özel PayMoney -40 işlendi");
+          var repair = eng.GetCardSet(CardType.Nasip).First(c => c.Id == 14);
+          Eq(eng.PreviewCard(repair, mert.Id).Amount, -105, "özel ev/konak kartı 3×35");
+          var eachPay = eng.GetCardSet(CardType.Nasip).First(c => c.Id == 16);
+          Eq(eng.PreviewCard(eachPay, ayse.Id).Amount, -60, "özel her oyuncuya 60");
+          var eachGet = eng.GetCardSet(CardType.KamuFonu).First(c => c.Id == 7);
+          Eq(eng.PreviewCard(eachGet, ayse.Id).Amount, 25, "özel her oyuncudan +25");
+          var goStart = eng.GetCardSet(CardType.Nasip).First(c => c.Id == 1);
+          Eq(eng.PreviewCard(goStart, ayse.Id).Amount, 250, "GoToStart önizleme +250");
+          int roundBeforeCard = eng.State.CurrentRound;
+          Check(eng.ApplyCard(goStart, ayse.Id).Success, "GoToStart bankacıya");
+          Eq(eng.State.CurrentRound, roundBeforeCard + 1, "GoToStart bankacıda turu ilerletir");
+          Check(eng.UndoLast().Success, "GoToStart geri al");
+
+          for (int i = 0; i < 16; i++) eng.DrawCard(CardType.Nasip);
+          Eq(eng.DeckRemaining(CardType.Nasip), 0, "özel deste 16'da biter");
+          Check(eng.DrawCard(CardType.Nasip) is not null, "özel deste yenilenir");
+          var customById = eng.GetCardSet(CardType.Nasip).ToDictionary(c => c.Id);
+          Check(eng.State.NasipDeck.All(c => c.Title == customById[c.Id].Title && c.MoneyAmount == customById[c.Id].MoneyAmount),
+              "yenilenen deste özel ana setten gelir");
+
+          // C) Arşiv, yalıtım, yeni oturum, eski kayıt ve bozuk girdi
+          string archiveJson = GameSerializer.ToJson(new TontikArchive { State = GameSerializer.Clone(eng.State) });
+          Check(TemplateRules.TryParseImport(archiveJson, out var fromArchive, out _), "oturum arşivinden şablon çıkar");
+          Eq(fromArchive.Name, "Ankara Ligi", "arşiv şablon adı");
+          Eq(fromArchive.Properties[1].Name, "Kızılay", "arşiv şablon kare adı");
+          Check(fromArchive.Properties.All(p => p.OwnerId is null && p.Houses == 0 && !p.IsMortgaged), "çıkarılan şablon temiz");
+          Eq(fromArchive.NasipCards.First(c => c.Id == 15).MoneyAmount, 40, "arşiv şablon kart tutarı");
+          Eq(fromArchive.Settings.StartMoney, 2000, "arşiv şablon başlangıç");
+
+          var memory = eng.EndSession(mert.Id);
+          eng.PrepareNewSession();
+          Check(!eng.State.IsSessionStarted, "yeni oturum kuruluma döner");
+          Eq(eng.State.BoardName, "Ankara Ligi", "yeni oturum şablonu korur");
+          Eq(eng.GetPlayer(ayse.Id)!.Balance, 2000, "yeni oturum bakiyesi özel başlangıç");
+          Check(eng.State.Properties.All(p => !p.HasOwner && p.Houses == 0), "yeni oturum tapular sıfırlanır");
+          Eq(eng.DeckRemaining(CardType.Nasip), 16, "yeni oturum destesi 16");
+          Eq(eng.GetCardSet(CardType.Nasip).First(c => c.Id == 15).Title, "Aidat", "yeni oturum kart setini korur");
+
+          var izmir = TemplateRules.CreateDefault();
+          izmir.Name = "İzmir Ligi"; izmir.Properties[1].Name = "Alsancak"; izmir.Settings.StartMoney = 1800;
+          Check(eng.ApplyTemplate(izmir).Success, "kurulumda ikinci şablon");
+          var replay = new GameEngine(new Random(3));
+          replay.LoadState(GameSerializer.Clone(memory.State));
+          Eq(replay.State.BoardName, "Ankara Ligi", "anı tahta adı yalıtılmış");
+          Eq(replay.GetProperty(1)!.Name, "Kızılay", "anı kare adı yalıtılmış");
+          Eq(replay.StartMoney, 2000, "anı başlangıç parası yalıtılmış");
+          Eq(replay.GetCardSet(CardType.Nasip).First(c => c.Id == 15).MoneyAmount, 40, "anı kart seti yalıtılmış");
+          Eq(eng.State.BoardName, "İzmir Ligi", "aktif kurulum yeni şablonda");
+
+          // Eski v3.1 JSON: yeni alanlar hiç yok
+          var legacyEngine = new GameEngine(new Random(5));
+          var lp1 = legacyEngine.AddPlayer("Eski1")!;
+          legacyEngine.AddPlayer("Eski2");
+          legacyEngine.StartSession();
+          legacyEngine.AssignProperty(1, lp1.Id);
+          var node = JsonNode.Parse(GameSerializer.ToJson(legacyEngine.State))!.AsObject();
+          node.Remove("boardName"); node.Remove("settings"); node.Remove("nasipCardSet"); node.Remove("kamuFonuCardSet");
+          node["version"] = "3.1";
+          string legacyJson = node.ToJsonString();
+          var legacyLoaded = GameSerializer.FromJson(legacyJson)!;
+          var migrated = new GameEngine(new Random(5));
+          migrated.LoadState(legacyLoaded);
+          Eq(migrated.State.BoardName, GameData.DefaultBoardName, "v3.1 tahta adı varsayılan");
+          Eq(migrated.StartMoney, 1500, "v3.1 başlangıç varsayılan");
+          Eq(migrated.PassStartBonus, 200, "v3.1 geçiş varsayılan");
+          Eq(migrated.KodesFine, 50, "v3.1 Kodes varsayılan");
+          Check(!migrated.IsTemplateCustomized, "v3.1 özel sayılmaz");
+          Eq(migrated.GetProperty(1)!.OwnerId, lp1.Id, "v3.1 sahiplik korunur");
+          Eq(migrated.GetPlayer(lp1.Id)!.OwnedPropertyIds.Count, 1, "v3.1 oyuncu tapu listesi onarılır");
+          Check(TemplateRules.TryParseImport(legacyJson, out var legacyTpl, out _) && !TemplateRules.IsCustomized(legacyTpl), "v3.1 ham durumdan şablon");
+
+          // Bozuk / sınır dışı şablon normalleştirme
+          var bad = TemplateRules.CreateDefault();
+          bad.Name = new string('x', 200);
+          bad.Settings = new GameSettings { StartMoney = -500, PassStartBonus = 999999, KodesFine = -3 };
+          bad.Properties[1].Name = "   ";
+          bad.Properties[1].Price = -50;
+          bad.Properties[1].BaseRent = int.MaxValue;
+          bad.Properties[1].ColorHex = "red";
+          bad.Properties[1].Type = PropertyType.KamuHizmetti;
+          bad.Properties[1].Color = PropertyColor.Yesil;
+          bad.Properties.RemoveAt(5);
+          var unknownId = TemplateRules.CreateDefault();
+          unknownId.Properties[1].Id = 999;
+          unknownId.Properties[1].Price = 777;
+          Eq(TemplateRules.Normalize(unknownId).Properties.First(p => p.Id == 1).Price,
+              GameData.BoardProperties[1].Price, "bilinmeyen kare kimliği yok sayılıp varsayılan dolar");
+          bad.NasipCards[0].ActionType = CardActionType.PayMoney;
+          bad.NasipCards[0].TargetPosition = 99;
+          bad.NasipCards[0].MoneyAmount = -10;
+          var clean = TemplateRules.Normalize(bad);
+          Eq(clean.Name.Length, GameData.MaxBoardNameLength, "tahta adı kırpılır");
+          Eq(clean.Settings.StartMoney, GameData.MinStartMoney, "başlangıç alt sınır");
+          Eq(clean.Settings.PassStartBonus, GameData.MaxPassStartBonus, "geçiş üst sınır");
+          Eq(clean.Settings.KodesFine, 0, "Kodes alt sınır 0");
+          Eq(clean.Properties.Count, 40, "eksik kare tamamlanır");
+          Check(Enumerable.Range(0, 40).All(id => clean.Properties.Count(p => p.Id == id) == 1), "kimlikler 0..39 tekil");
+          var cp1 = clean.Properties.First(p => p.Id == 1);
+          Eq(cp1.Type, PropertyType.Arsa, "kare türü korunur");
+          Eq(cp1.Color, PropertyColor.Kahverengi, "renk grubu korunur");
+          Eq(cp1.Name, GameData.BoardProperties[1].Name, "boş kare adı varsayılana döner");
+          Eq(cp1.Price, 0, "negatif fiyat 0");
+          Eq(cp1.BaseRent, GameData.MaxRentAmount, "taşan kira üst sınır");
+          Eq(cp1.ColorHex, GameData.BoardProperties[1].ColorHex.ToUpperInvariant(), "bozuk renk varsayılan");
+          Eq(clean.NasipCards[0].ActionType, CardActionType.GoToStart, "kart eylemi korunur");
+          Eq(clean.NasipCards[0].TargetPosition, 0, "kart hedefi korunur");
+          Eq(clean.NasipCards[0].MoneyAmount, 0, "negatif kart tutarı 0");
+          Eq(clean.NasipCards.Count, 16, "kart sayısı 16");
+          Eq(GameSerializer.ToJson(TemplateRules.Normalize(clean)), GameSerializer.ToJson(clean), "Normalize bozuk girdide idempotent");
+          Eq(GameSerializer.ToJson(TemplateRules.Normalize(TemplateRules.Normalize(t))), GameSerializer.ToJson(TemplateRules.Normalize(t)), "Normalize özel şablonda idempotent");
+
+          var corruptState = GameSerializer.Clone(migrated.State);
+          corruptState.Properties[0].Id = 500;
+          corruptState.Properties[1].Name = "Korunan Ad";
+          var repaired = new GameEngine(new Random(2));
+          repaired.LoadState(corruptState);
+          Eq(repaired.State.Properties.Count, 40, "bozuk kimlikli durum 40 kare");
+          Check(Enumerable.Range(0, 40).All(id => repaired.State.Properties.Count(p => p.Id == id) == 1), "onarılan kimlikler tekil");
+          Eq(repaired.GetProperty(1)!.Name, "Korunan Ad", "geçerli özel ad korunur");
+
+          Check(!TemplateRules.TryParseImport("bozuk{", out _, out _), "bozuk JSON reddedilir");
+          Check(!TemplateRules.TryParseImport("[]", out _, out _), "dizi reddedilir");
+          Check(!TemplateRules.TryParseImport("{}", out _, out _), "boş nesne reddedilir");
+          Check(!TemplateRules.TryParseImport("{\"type\":\"TontikopolyGecmisi\",\"memories\":[]}", out _, out _), "geçmiş arşivi şablon değil");
+          Check(TemplateRules.TryParseImport(GameSerializer.ToJson(t), out var roundTrip, out _) && roundTrip.Properties[39].Name == "Çankaya", "şablon JSON turu");
+          Eq(TemplateRules.FileSlug("Çankaya Şöleni & Ligi"), "cankaya-soleni-ligi", "dosya adı slug");
+          Eq(TemplateRules.NormalizeHex("#a1b2c3", "#000000"), "#A1B2C3", "hex büyük harf");
+          Eq(TemplateRules.NormalizeHex("#GGGGGG", "#000000"), "#000000", "geçersiz hex yedek");
+
+          // Yüksek başlangıç + Yıldırım bitiş/tasfiye regresyonu
+          var high = TemplateRules.CreateDefault();
+          high.Settings.StartMoney = 5000;
+          var fin = new GameEngine(new Random(9));
+          fin.ApplyTemplate(high);
+          Eq(fin.MirasMinTargetWealth, 5100, "5000 başlangıçta Miras min 5100");
+          fin.SetModeOptions(GameMode.Yildirim, 2, 6000);
+          var f1 = fin.AddPlayer("Bir")!; var f2 = fin.AddPlayer("İki")!;
+          fin.StartSession();
+          fin.AssignProperty(39, f2.Id);
+          fin.PassStart(f1.Id); // tur 2
+          Check(!fin.IsFinishPending, "2. tura girişte bitiş yok");
+          fin.PassStart(f1.Id); // son tur geçişi
+          Check(fin.IsFinishPending, "son tur geçişinde bitiş bekler");
+          Check(!fin.BankTransaction(f2.Id, 10, "kilit").Success, "bitiş beklerken işlem kilitli");
+          var finMem = fin.LiquidateAndEndSession();
+          Check(finMem is not null && finMem.FinalWealth is { Count: 2 }, "tasfiye dökümü üretilir");
+          Check(fin.State.Properties.All(p => !p.HasOwner), "tasfiyede tapular Kamu Fonu'na döner");
+          Eq(finMem!.State.Settings.StartMoney, 5000, "tasfiye anısı özel başlangıcı taşır");
+
+                    // ================= 2026-12-08 · MADDE 2: tr-TR sayı biçimi =================
+                    CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+                    Eq(GameData.TrCulture.Name, "tr-TR", "M2: kültür adı tr-TR");
+                    Eq(1500.ToString("N0", GameData.TrCulture), "1.500", "M2: N0 binlik nokta");
+                    Eq(1234567.ToString("N0", GameData.TrCulture), "1.234.567", "M2: çoklu binlik");
+                    Eq(GameData.Tl(1500), "1.500 TL", "M2: Tl 1.500 TL");
+                    Eq(GameData.SignedTl(1500), "+1.500 TL", "M2: SignedTl pozitif");
+                    Eq(GameData.SignedTl(-1500), "-1.500 TL", "M2: SignedTl negatif");
+                    Eq(GameData.SignedTl(0), "0 TL", "M2: SignedTl sıfır");
+                    Eq(GameData.RatioText(GameData.UgrakNoktasiCardRentPercent), "1,5", "M2: %150 -> 1,5");
+                    Eq(1.5m.ToString("0.##", GameData.TrCulture), "1,5", "M2: ondalık virgül");
+                    Check(GameData.NasipCards.Where(c => c.Id is 6 or 7).All(c => c.Description.Contains("1,5 katını") && !c.Description.Contains("1.5")),
+                        "M2: varsayılan Nasip 6–7 metni 1,5 katını");
+
+                    // Web/Program.cs gibi tr-TR ayarlandığında motorun tüm günlük/undo/mesaj çıktıları tr-TR olur.
+                    CultureInfo.DefaultThreadCurrentCulture = GameData.TrCulture;
+                    CultureInfo.DefaultThreadCurrentUICulture = GameData.TrCulture;
+                    CultureInfo.CurrentCulture = GameData.TrCulture;
+                    var fmtTpl = TemplateRules.CreateDefault();
+                    fmtTpl.Settings.StartMoney = 12500;
+                    fmtTpl.Settings.PassStartBonus = 1250;
+                    fmtTpl.Settings.KodesFine = 1100;
+                    fmtTpl.Properties[1].Price = 2500;
+                    fmtTpl.Properties[1].HouseCost = 1500;
+                    fmtTpl.NasipCards.First(c => c.Id == 16).MoneyAmount = 1250;
+                    var fmt = new GameEngine(new Random(3));
+                    Check(fmt.ApplyTemplate(fmtTpl).Success, "M2: büyük tutarlı şablon uygulanır");
+                    Check(fmt.State.GameLog[^1].Description.Contains("başlangıç 12.500 TL, geçiş +1.250 TL, Kodes çıkışı 1.100 TL"),
+                        "M2: şablon günlüğü tr-TR", fmt.State.GameLog[^1].Description);
+                    var fa = fmt.AddPlayer("Ayşe")!;
+                    var fm = fmt.AddPlayer("Mert")!;
+                    Check(fmt.State.GameLog[^1].Description.EndsWith("12.500 TL"), "M2: oyuncu ekleme 12.500 TL");
+                    Check(fmt.SetModeOptions(GameMode.Miras, 10, 15000).Success && fmt.StartSession(), "M2: Miras 15.000 hedefle başlar");
+                    Check(fmt.State.GameLog[^1].Description.Contains("hedef 15.000 TL") && fmt.State.GameLog[^1].Description.Contains("12.500 TL"),
+                        "M2: oturum başlangıcı hedef 15.000 / başlangıç 12.500", fmt.State.GameLog[^1].Description);
+                    var passRes = fmt.PassStart(fa.Id);
+                    Check(passRes.Message.Contains("+1.250 TL") && fmt.UndoDescriptions[0].Contains("+1.250 TL"), "M2: geçiş + undo 1.250 TL");
+                    fmt.BankTransaction(fm.Id, 2300, "Düzeltme");
+                    Check(fmt.State.GameLog[^1].Description.Contains("+2.300 TL"), "M2: banka +2.300 TL");
+                    fmt.BankTransaction(fm.Id, -1200, "Kesinti");
+                    Check(fmt.State.GameLog[^1].Description.Contains("-1.200 TL"), "M2: banka -1.200 TL");
+                    var trRes = fmt.TransferMoney(fa.Id, fm.Id, 1500, "");
+                    Check(trRes.Message.Contains("1.500 TL transfer") && fmt.UndoDescriptions[0].Contains("1.500 TL"), "M2: transfer 1.500 TL");
+                    fmt.SetKodes(fa.Id, true);
+                    fmt.PayKodesFine(fa.Id);
+                    Check(fmt.State.GameLog[^1].Description.Contains("1.100 TL ödeyerek") && fmt.UndoDescriptions[0].Contains("1.100 TL"), "M2: Kodes 1.100 TL");
+                    fmt.AssignProperty(1, fm.Id, chargePrice: true);
+                    Check(fmt.State.GameLog[^1].Description.Contains("2.500 TL") && fmt.UndoDescriptions[0].Contains("2.500 TL"), "M2: devir 2.500 TL");
+                    fmt.AssignProperty(3, fm.Id);
+                    Check(fmt.BuildHouse(1).Success, "M2: inşa kurulur");
+                    Check(fmt.State.GameLog[^1].Description.Contains("Maliyet: 1.500 TL"), "M2: inşa 1.500 TL");
+                    Check(fmt.SellHouse(1).Success, "M2: yapı satılır");
+                    Check(fmt.State.GameLog[^1].Description.Contains("İade: 750 TL") && fmt.UndoDescriptions[0].Contains("750 TL"), "M2: yapı iadesi 750 TL");
+                    var mgRes = fmt.MortgageProperty(1);
+                    Check(mgRes.Message.Contains("+1.250 TL") && fmt.State.GameLog[^1].Description.Contains("Alınan: 1.250 TL"), "M2: ipotek +1.250 TL");
+                    var umgRes = fmt.UnmortgageProperty(1);
+                    Check(umgRes.Message.Contains("-1.375 TL") && fmt.State.GameLog[^1].Description.Contains("Maliyet: 1.375 TL"), "M2: ipotek kaldırma 1.375 TL");
+                    var ksRes = fmt.SellPropertyToKamuFonu(1);
+                    Check(ksRes.Message.Contains("+1.875 TL") && fmt.State.GameLog[^1].Description.Contains("Alınan: 1.875 TL"), "M2: Kamu Fonu satışı 1.875 TL");
+                    fmt.AssignProperty(5, fa.Id);
+                    fmt.AssignProperty(15, fa.Id);
+                    var uq = fmt.CalculateRent(5, 0, RentModifier.NasipUgrakNoktasi);
+                    Check(uq.Explanation.Contains("Nasip 1,5 kat") && !uq.Explanation.Contains("1.5"), "M2: Uğrak açıklaması 1,5 kat", uq.Explanation);
+                    var payEach = fmt.GetCardSet(CardType.Nasip).First(c => c.ActionType == CardActionType.PayEachPlayer);
+                    payEach.MoneyAmount = 1250;
+                    Check(fmt.ApplyCard(payEach, fa.Id).Success, "M2: Nasip 16 PayEachPlayer uygulanır");
+                    Check(fmt.State.GameLog[^1].Description.Contains("1 × 1.250 = 1.250 TL"), "M2: kart çarpımı 1 × 1.250 = 1.250 TL", fmt.State.GameLog[^1].Description);
+                    Check(!fmt.State.GameLog.Select(l => l.Description).Concat(fmt.UndoDescriptions)
+                        .Any(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"\d,\d{3} TL")), "M2: motor metinlerinde en-US binlik yok");
+
+                    // ================= MADDE 5 + 3 + 7 (motor tarafı) =================
+                    var bwTpl = TemplateRules.CreateDefault();
+                    bwTpl.Properties[1].Price = 2500;
+                    bwTpl.Properties[1].HouseCost = 1500;
+                    bwTpl.Properties[5].Price = 2000;
+                    var bw = new GameEngine(new Random(4));
+                    Check(bw.ApplyTemplate(bwTpl).Success, "M5: özel fiyatlı tahta");
+                    bw.SetModeOptions(GameMode.Yildirim, 10, 0);
+                    var ba = bw.AddPlayer("Ayşe")!;
+                    var bm = bw.AddPlayer("Mert")!;
+                    var bc = bw.AddPlayer("Ece")!;
+                    bw.StartSession();
+                    var s0 = WealthCalculator.CalculateBoardStanding(bw.State.Players, bw.State.Properties);
+                    Check(s0.Select(r => r.PlayerId).SequenceEqual(new[] { ba.Id, bm.Id, bc.Id }), "M5: tam eşitlikte oturma sırası");
+                    Check(s0.All(r => r.Balance == 1500 && r.PropertyValue == 0 && r.Total == 1500 && r.PropertyCount == 0), "M5: başlangıç satırları");
+                    Eq(bw.State.Properties.Count(p => p.HasOwner), 0, "M3: başlangıç sahipli mülk 0 / 40");
+
+                    bw.AssignProperty(1, bm.Id, chargePrice: false);
+                    bw.AssignProperty(3, bm.Id, chargePrice: false);
+                    bw.BankTransaction(bm.Id, 5000, "test");
+                    Check(bw.BuildHouse(1).Success, "M5: ev kuruldu");
+                    var s1 = WealthCalculator.CalculateBoardStanding(bw.State.Players, bw.State.Properties);
+                    Eq(s1[0].PlayerId, bm.Id, "M5: lider Mert");
+                    Eq(s1[0].Balance, 5000, "M5: Mert nakit 6500-1500");
+                    Eq(s1[0].PropertyValue, 2560, "M5: Mert mülk 2.500+60 tapu fiyatı (ev dahil değil)");
+                    Eq(s1[0].Total, 7560, "M5: Mert toplam 5.000+2.560");
+                    var modeWealth = WealthCalculator.Calculate(bw.GetPlayer(bm.Id)!, bw.State.Properties, bw.Rules);
+                    Eq(modeWealth.NetWealth, 7670, "M5: Yıldırım net servet formülü ayrı (%75 + %50 yapı)");
+                    Check(modeWealth.NetWealth != s1[0].Total, "M5: tapu toplamı tasfiye net servetinden farklı");
+
+                    Check(!bw.MortgageProperty(3).Success, "M5: grupta ev varken ipotek kuralı korunur");
+                    Check(bw.SellHouse(1).Success, "M5: ev satışı +750");
+                    Check(bw.MortgageProperty(3).Success, "M5: ev satılınca id3 ipotek +30");
+                    var s2 = WealthCalculator.CalculateBoardStanding(bw.State.Players, bw.State.Properties);
+                    Eq(s2[0].Balance, 5780, "M5: 5.000 + 750 iade + 30 ipotek nakit");
+                    Eq(s2[0].PropertyValue, 2560, "M5: ipotekli mülk yine tam tapu fiyatı, kaldırma bedeli düşülmez");
+                    Eq(s2[0].Total, 8340, "M5: ipotek sonrası toplam 8.340");
+                    bw.AssignProperty(5, ba.Id, chargePrice: false);
+                    bw.BankTransaction(bc.Id, 6000, "test");
+                    var s3 = WealthCalculator.CalculateBoardStanding(bw.State.Players, bw.State.Properties);
+                    Check(s3.Select(r => r.PlayerId).SequenceEqual(new[] { bm.Id, bc.Id, ba.Id }), "M5: azalan sıra Mert > Ece > Ayşe");
+                    Eq(s3[2].PropertyValue, 2000, "M5: Ayşe Uğrak tapu fiyatı 2.000");
+                    Eq(bw.State.Properties.Count(p => p.HasOwner),
+                        bw.State.Players.Sum(pl => bw.State.Properties.Count(p => p.OwnerId == pl.Id)), "M3: sahipli sayısı tüm oyuncuların toplamı");
+                    Eq(bw.State.Properties.Count(p => p.HasOwner), 4, "M3: 4 / 40");
+                    bw.BankTransaction(bc.Id, -8000, "borç");
+                    var s4 = WealthCalculator.CalculateBoardStanding(bw.State.Players, bw.State.Properties);
+                    Eq(s4[2].PlayerId, bc.Id, "M5: eksi bakiye sona düşer");
+                    Eq(s4[2].Total, -500, "M5: eksi toplam -500");
+
+                    // Toplam eşit, nakit farklı -> nakdi çok olan önce; ÖzelKare sayılmaz.
+                    var tie = new GameEngine(new Random(5));
+                    var t1 = tie.AddPlayer("Bir")!; var t2 = tie.AddPlayer("İki")!;
+                    tie.StartSession();
+                    tie.AssignProperty(1, t2.Id, chargePrice: false); // +60 tapu
+                    tie.BankTransaction(t1.Id, 60, "denge");          // +60 nakit -> ikisi de 1.560
+                    var ts = WealthCalculator.CalculateBoardStanding(tie.State.Players, tie.State.Properties);
+                    Eq(ts[0].Total, 1560, "M5: eşit toplam 1.560");
+                    Eq(ts[0].PlayerId, t1.Id, "M5: eşit toplamda nakdi çok olan önce");
+                    var withSpecial = tie.State.Properties.Select(p => new Property { Id = p.Id, Type = p.Type, Price = p.Price, OwnerId = p.OwnerId }).ToList();
+                    withSpecial[0].OwnerId = t2.Id; withSpecial[0].Price = 99999;
+                    Eq(WealthCalculator.CalculateBoardStanding(tie.State.Players, withSpecial).First(r => r.PlayerId == t2.Id).PropertyValue, 60,
+                        "M5: ÖzelKare mülk değerine girmez");
+
+                    var noWin = new GameEngine(new Random(6));
+                    noWin.AddPlayer("A"); noWin.AddPlayer("B"); noWin.StartSession();
+                    var noWinMem = noWin.EndSession(null);
+                    Eq(noWinMem.EffectiveWinnerIds.Count, 0, "M7: 'Kazanan yok' anısında kutlama koşulu yok");
+                    var withWin = new GameEngine(new Random(6));
+                    var w1 = withWin.AddPlayer("A")!; withWin.AddPlayer("B"); withWin.StartSession();
+                    var winMem = withWin.EndSession(w1.Id);
+                    Check(winMem.EffectiveWinnerIds.SequenceEqual(new[] { w1.Id }), "M7: kazanan seçilince EffectiveWinnerIds dolu");
+
+                    // Sınıf değişkenlerinin testleri mevcut kültürle de karşılaştırması için tr-TR'de bırak.
+
+          Console.WriteLine($"::notice::MOTOR SONUÇ: {passed} geçti, {failed} kaldı");
+          if (failed > 0) Environment.Exit(1);
+          CS
+          dotnet run --project /tmp/tpl-engine/TplEngine.csproj -c Release
+
+      - name: Publish + Pages/PWA parmak izi (/tontikopoly/)
+        run: |
+          set -e
+          rm -rf /tmp/v-publish /tmp/v-site /tmp/v-e2e
           dotnet publish src/TontikMonopoly.Web/TontikMonopoly.Web.csproj -c Release -o /tmp/v-publish -p:TreatWarningsAsErrors=true | tail -n 5
+          mkdir -p /tmp/v-e2e
           python3 - <<'PY'
-          import hashlib, pathlib
+          import hashlib, json, pathlib
           root = pathlib.Path('/tmp/v-publish/wwwroot')
           digest = hashlib.sha256((root / 'css' / 'app.css').read_bytes()).hexdigest()[:12]
           index = root / 'index.html'
@@ -34,22 +513,47 @@ jobs:
           assert '<base href="/" />' in html and 'href="css/app.css"' in html
           html = html.replace('<base href="/" />', '<base href="/tontikopoly/" />', 1)
           index.write_text(html.replace('href="css/app.css"', f'href="css/app.css?v={digest}"', 1), encoding='utf-8')
+          excluded = {'sw.js', '404.html'}
+          assets = sorted(
+              p for p in root.rglob('*')
+              if p.is_file() and p.suffix not in {'.br', '.gz'}
+              and p.relative_to(root).as_posix() not in excluded
+          )
+          paths = [p.relative_to(root).as_posix() for p in assets]
+          for required in ('index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'css/app.css'):
+              assert required in paths, f'PWA zorunlu dosya eksik: {required}'
+          fingerprint = hashlib.sha256()
+          for asset, rel in zip(assets, paths):
+              fingerprint.update(rel.encode('utf-8'))
+              fingerprint.update(b'\0')
+              fingerprint.update(hashlib.sha256(asset.read_bytes()).digest())
+          build_id = fingerprint.hexdigest()[:12]
+          sw = root / 'sw.js'
+          sw_text = sw.read_text(encoding='utf-8')
+          assert '"__TONTIK_BUILD_ID__"' in sw_text and '/* __TONTIK_PRECACHE__ */' in sw_text
+          sw_text = sw_text.replace('"__TONTIK_BUILD_ID__"', json.dumps(build_id), 1)
+          sw_text = sw_text.replace('/* __TONTIK_PRECACHE__ */', ',\n    '.join(json.dumps(p, ensure_ascii=False) for p in paths), 1)
+          sw.write_text(sw_text, encoding='utf-8')
+          pathlib.Path('/tmp/v-e2e/expected-assets.json').write_text(json.dumps(paths), encoding='utf-8')
+          print(f'PWA build={build_id}, {len(paths)} dosya')
           PY
+          node --check /tmp/v-publish/wwwroot/sw.js
           mkdir -p /tmp/v-site/tontikopoly
           cp -r /tmp/v-publish/wwwroot/. /tmp/v-site/tontikopoly/
           cp /tmp/v-site/tontikopoly/index.html /tmp/v-site/tontikopoly/404.html
 
-      - name: Madde 1 — Yeni Oturum kontrolü (headless Chrome)
+      - name: Chrome — Madde 1 + PR #5 regresyon/yerleşim + Madde 2–7 & PWA çevrimdışı
         run: |
           set -e
           python3 -m http.server 5217 --bind 127.0.0.1 --directory /tmp/v-site >/tmp/v-http.log 2>&1 &
           SERVER_PID=$!
           trap "kill $SERVER_PID 2>/dev/null || true" EXIT
-          rm -rf /tmp/v-e2e && mkdir -p /tmp/v-e2e && cd /tmp/v-e2e
+          cd /tmp/v-e2e
           npm init -y >/dev/null
           npm install playwright-core@1 --no-audit --no-fund >/dev/null
           CHROME_BIN="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
-          cat > /tmp/v-e2e/item1.mjs <<'JS'
+          echo "Chrome: $CHROME_BIN"
+          cat > /tmp/v-e2e/item1.mjs <<'JS_M1'
           import { chromium } from 'playwright-core';
           const BASE = 'http://127.0.0.1:5217/tontikopoly/';
           let passed = 0, failed = 0;
@@ -167,5 +671,1056 @@ jobs:
           console.log(`MADDE1 SONUC: ${passed} gecti, ${failed} kaldi`);
           await browser.close();
           if (failed > 0) process.exit(1);
-          JS
-          CHROME_BIN="$CHROME_BIN" node /tmp/v-e2e/item1.mjs
+          JS_M1
+          cat > /tmp/v-e2e/check.mjs <<'JS_REG'
+          import { chromium } from 'playwright-core';
+          import fs from 'node:fs';
+
+          const BASE = 'http://127.0.0.1:5217/tontikopoly/';
+          let passed = 0, failed = 0, layoutPassed = 0, layoutFailed = 0;
+          const consoleErrors = [];
+          const httpErrors = new Set();
+          function check(ok, name, detail = '') {
+            if (ok) { passed++; console.log('PASS', name); }
+            else { failed++; console.log(`::error::E2E FAIL: ${name} ${detail}`); }
+          }
+          function lcheck(ok, name, detail = '') {
+            if (ok) layoutPassed++;
+            else { layoutFailed++; console.log(`::error::LAYOUT FAIL: ${name} ${detail}`); }
+          }
+          const digits = s => parseInt(String(s ?? '').replace(/[^0-9-]/g, '').replace(/(?!^)-/g, ''), 10);
+          const rawText = async loc => ((await loc.textContent()) || '').replace(/\s+/g, ' ').trim();
+          const stripBal = async i => digits(await page.locator('.player-card .balance').nth(i).innerText());
+          const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+          const browser = await chromium.launch({
+            executablePath: process.env.CHROME_BIN,
+            headless: true,
+            args: ['--no-sandbox', '--disable-dev-shm-usage']
+          });
+          const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true, locale: 'tr-TR' });
+          const page = await context.newPage();
+          page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+          page.on('pageerror', e => consoleErrors.push('pageerror: ' + e.message));
+          page.on('response', r => { if (r.status() >= 400) httpErrors.add(r.status() + ' ' + r.url()); });
+          let dismissOnce = false;
+          const dialogs = [];
+          page.on('dialog', async d => {
+            dialogs.push(d.message());
+            if (dismissOnce) { dismissOnce = false; await d.dismiss(); } else { await d.accept(); }
+          });
+
+          async function setField(loc, value) {
+            await loc.scrollIntoViewIfNeeded();
+            await loc.fill(String(value));
+            await loc.evaluate(el => el.blur());
+            await page.waitForTimeout(90);
+          }
+          async function openApp() {
+            await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+            await page.waitForSelector('.setup-panel button:has-text("Tahtayı Özelleştir")', { timeout: 60000 });
+            await page.waitForFunction(() => !document.querySelector('.boot'));
+            await page.waitForTimeout(400);
+          }
+          async function addPlayer(name) {
+            const before = await page.locator('.setup-player').count();
+            for (let attempt = 0; attempt < 4; attempt++) {
+              await page.locator('.add-player input').fill(name);
+              await page.locator('.add-player button[type="submit"]').click();
+              try {
+                await page.waitForFunction(n => document.querySelectorAll('.setup-player').length === n, before + 1, { timeout: 2500 });
+                return;
+              } catch { await page.waitForTimeout(300); }
+            }
+            throw new Error('Oyuncu eklenemedi: ' + name);
+          }
+          async function closeBackupIfAny() {
+            const btn = page.locator('.backup-alert button:has-text("Kapat")');
+            if (await btn.count()) { await btn.click(); await page.waitForTimeout(100); }
+          }
+          async function tab(name) {
+            await page.locator('.tab-nav[aria-label="Bölümler"] .tab-btn', { hasText: name }).first().click();
+            await page.waitForTimeout(150);
+          }
+          async function editorTab(prefix) {
+            await page.locator('.tpl-tabs .tab-btn', { hasText: prefix }).click();
+            await page.waitForTimeout(120);
+          }
+
+          try {
+            await openApp();
+            const tplPanel = page.locator('.setup-panel[aria-label="Tahta şablonu"]');
+            check(await tplPanel.count() === 1, 'Kurulumda Tahta Şablonu paneli var');
+            check((await rawText(tplPanel.locator('.panel-head'))).includes('Varsayılan'), 'İlk açılış Varsayılan rozeti');
+            check(await tplPanel.locator('button:has-text("Varsayılana Dön")').count() === 0, 'Varsayılanda sıfırlama düğmesi gizli');
+
+            // Vazgeç onayı: reddedince açık kalır, kabul edince kapanır ve uygulanmaz
+            await tplPanel.locator('button:has-text("Tahtayı Özelleştir")').click();
+            await page.waitForSelector('.tpl-modal');
+            check(await page.locator('.tpl-item').count() === 40, 'Editörde 40 kare listelenir');
+            const row2 = page.locator('.tpl-item', { has: page.locator('input[aria-label="2. kare adı"]') });
+            await setField(row2.locator('input.tpl-inline-name'), 'Geçici Ad');
+            dismissOnce = true;
+            await page.locator('.tpl-foot button:has-text("Vazgeç")').click();
+            await page.waitForTimeout(250);
+            check(await page.locator('.tpl-modal').count() === 1, 'Vazgeç reddedilince editör açık kalır');
+            await page.locator('.tpl-foot button:has-text("Vazgeç")').click();
+            await page.waitForSelector('.tpl-modal', { state: 'detached' });
+            check((await rawText(tplPanel.locator('.panel-head'))).includes('Varsayılan'), 'Vazgeçilince şablon değişmez');
+
+            // Gerçek özelleştirme
+            await tplPanel.locator('button:has-text("Tahtayı Özelleştir")').click();
+            await page.waitForSelector('.tpl-modal');
+            await setField(page.locator('input[aria-label="2. kare adı"]'), 'Kızılay Meydanı');
+            await setField(page.locator('input[aria-label="5. kare adı"]'), 'Dayanışma Sandığı');
+            await setField(page.locator('input[aria-label="6. kare adı"]'), 'Tren Garı');
+            await setField(page.locator('input[aria-label="11. kare adı"]'), 'Nezaret');
+            await setField(page.locator('input[aria-label="13. kare adı"]'), 'Su İdaresi');
+            await setField(page.locator('input[aria-label="39. kare adı"]'), 'Lüks Harcı');
+            await setField(page.locator('input[aria-label="40. kare adı"]'), 'Çankaya Tepesi');
+
+            await row2.locator('button:has-text("Fiyat & Kiralar")').click();
+            await page.waitForSelector('.tpl-item.open .tpl-fields');
+            const fields2 = row2.locator('.tpl-fields');
+            await setField(fields2.locator('label:has-text("Satın alma fiyatı") input'), 120);
+            await setField(fields2.locator('label:has-text("Ev / Konak maliyeti") input'), 60);
+            await setField(fields2.locator('label:has-text("Boş arsa kirası") input'), 10);
+            await setField(fields2.locator('label:has-text("Tam renk seti kirası") input'), 20);
+            await setField(fields2.locator('label:has-text("1 ev kirası") input'), 50);
+            check((await fields2.locator('.tpl-derived').innerText()).includes('60'), 'Canlı ipotek özeti 60 TL');
+
+            const row5 = page.locator('.tpl-item', { has: page.locator('input[aria-label="5. kare adı"]') });
+            await row5.locator('button:has-text("Tutar & Kural")').click();
+            await setField(row5.locator('label:has-text("Ödenen tutar") input'), 150);
+
+            // Arama: 11 -> yalnızca Kodes karesi
+            await setField(page.locator('input[aria-label="Kare ara"]'), '11');
+            await page.locator('input[aria-label="Kare ara"]').fill('11');
+            await page.waitForTimeout(150);
+            check(await page.locator('.tpl-item').count() === 1 && await page.locator('input[aria-label="11. kare adı"]').count() === 1, 'Kare numarasıyla arama (11)');
+            await page.locator('input[aria-label="Kare ara"]').fill('');
+            await page.waitForTimeout(120);
+
+            // Uğrak tür çipi
+            await page.locator('.tpl-chips button:has-text("Uğrak Noktaları")').click();
+            await page.waitForTimeout(120);
+            check(await page.locator('.tpl-item').count() === 4, 'Uğrak Noktaları filtresi 4 kare');
+            await page.locator('.tpl-chips button:has-text("Tümü")').click();
+            await page.waitForTimeout(120);
+
+            // Yalnızca değiştirilenler
+            await page.locator('.tpl-check:has-text("Yalnızca değiştirilenler") input').check();
+            await page.waitForTimeout(150);
+            check(await page.locator('.tpl-item').count() === 7, 'Yalnızca değiştirilenler 7 kareyi gösterir');
+            await page.locator('.tpl-check:has-text("Yalnızca değiştirilenler") input').uncheck();
+
+            // Nasip 15
+            await editorTab('Nasip');
+            const n15 = page.locator('.tpl-item', { has: page.locator('input[aria-label="Nasip 15 başlığı"]') });
+            await setField(n15.locator('input.tpl-inline-name'), 'Mahalle Aidatı');
+            await n15.locator('button:has-text("Metin / Tutar")').click();
+            await setField(n15.locator('textarea'), "Kamu Fonu'na 40 TL öde.");
+            await setField(n15.locator('label:has-text("Tutar (TL)") input'), 40);
+
+            // Genel + taslak indir
+            await editorTab('Genel');
+            await setField(page.locator('label:has-text("Tahta / şablon adı") input'), 'Ankara Ligi');
+            await setField(page.locator('label:has-text("Başlangıç parası") input'), 2000);
+            await setField(page.locator('label:has-text("Başlangıç geçiş bonusu") input'), 250);
+            await setField(page.locator('label:has-text("Kodes çıkış bedeli") input'), 75);
+            check((await page.locator('.tpl-foot').innerText()).includes('7 kare'), 'Alt bilgi değişen kare sayısını gösterir');
+            const [draftDl] = await Promise.all([
+              page.waitForEvent('download'),
+              page.locator('.tpl-box button:has-text("Taslağı JSON İndir")').click()
+            ]);
+            const draftPath = '/tmp/v-e2e/ankara-sablon.json';
+            await draftDl.saveAs(draftPath);
+            const draft = JSON.parse(fs.readFileSync(draftPath, 'utf8'));
+            check(draft.type === 'TontikopolySablon' && draft.name === 'Ankara Ligi', 'Taslak JSON türü ve adı');
+            check(draftDl.suggestedFilename().startsWith('tontikopoly-sablon-ankara-ligi-'), 'Şablon dosya adı: ' + draftDl.suggestedFilename());
+            check(draft.nasipCards.find(c => c.id === 1).moneyAmount === 250, 'İndirilen şablonda GoToStart 250 ile eşit');
+
+            await page.locator('.tpl-foot button:has-text("Kaydet ve Uygula")').click();
+            await page.waitForSelector('.tpl-modal', { state: 'detached', timeout: 10000 });
+            await page.waitForTimeout(200);
+            check((await rawText(tplPanel.locator('.panel-head'))).includes('Özelleştirilmiş'), 'Kayıt sonrası Özelleştirilmiş rozeti');
+            const sumText = (await tplPanel.locator('.template-summary').innerText()).replace(/\s+/g, ' ');
+            check(sumText.includes('Ankara Ligi') && (sumText.includes('2.000') || sumText.includes('2,000')), 'Özet tahta adı ve 2.000 TL: ' + sumText);
+            check(sumText.includes('250') && sumText.includes('75'), 'Özet geçiş +250 ve Kodes 75');
+
+            // Yenileme kalıcılığı (template-v1 + state-v3)
+            await openApp();
+            const tplPanel2 = page.locator('.setup-panel[aria-label="Tahta şablonu"]');
+            check((await tplPanel2.locator('.template-summary').innerText()).includes('Ankara Ligi'), 'Yenilemeden sonra özel şablon korunur');
+            const idbTemplate = await page.evaluate(() => window.tontik.get('template-v1'));
+            check(!!idbTemplate && JSON.parse(idbTemplate).name === 'Ankara Ligi', 'IndexedDB template-v1 yazıldı');
+
+            await addPlayer('Ayşe');
+            await addPlayer('Mert');
+            const bal0 = await page.locator('.setup-player .grow .muted').allInnerTexts();
+            check(bal0.length === 2 && bal0.every(t => digits(t) === 2000), 'Kurulum oyuncuları 2.000 TL ile başlar: ' + bal0.join('/'));
+
+            // Miras alt sınırı özel başlangıca uyarlı
+            await page.locator('.mode-option:has-text("Miras")').click();
+            await page.waitForTimeout(250);
+            const minWealth = await page.locator('input[aria-label="Serbest hedef servet"]').getAttribute('min');
+            check(minWealth === '2100', 'Miras min hedef 2100: ' + minWealth);
+            await page.locator('.mode-option:has-text("Yıldırım")').click();
+            await page.waitForTimeout(250);
+            await page.locator('.preset-row button:has-text("10 tur")').click();
+            await page.waitForTimeout(150);
+            await page.locator('.start-btn').click();
+            await page.waitForSelector('.game-header', { timeout: 10000 });
+            await page.waitForTimeout(250);
+            await closeBackupIfAny();
+
+            check((await page.locator('.game-header .brand span').innerText()).trim() === 'Ankara Ligi', 'Oyun başlığında özel tahta adı');
+            const strip0 = await page.locator('.player-card .balance').allInnerTexts();
+            check(strip0.length === 2 && strip0.every(t => digits(t) === 2000), 'Oyun şeridinde 2.000 TL');
+
+            // Bankacı geçişi + geri alma
+            const ayseCard = page.locator('.player-panel').nth(0);
+            const mertCard = page.locator('.player-panel').nth(1);
+            const passBtn = ayseCard.locator('.pass-start-btn');
+            check((await passBtn.innerText()).includes('+250 TL'), 'Bankacı geçiş düğmesi +250 TL');
+            await passBtn.click();
+            await page.waitForTimeout(200);
+            check(digits(await ayseCard.locator('.big-balance').innerText()) === 2250, 'Geçiş sonrası Ayşe 2.250 TL');
+            check((await page.locator('.mode-strip').innerText()).includes('Tur 2 / 10'), 'Tur 2 / 10');
+            check((await page.locator('.mode-strip').innerText()).includes('+250 TL'), 'Mod bilgi satırında +250 TL');
+            await page.locator('.mode-strip button:has-text("Geçişi Geri Al")').click();
+            await page.waitForTimeout(200);
+            check(digits(await ayseCard.locator('.big-balance').innerText()) === 2000 && (await page.locator('.mode-strip').innerText()).includes('Tur 1 / 10'), 'Geçiş geri alma para+tur');
+
+            // Kodes bedeli 75 TL düğmesi
+            await ayseCard.locator('button:has-text("Kodes\'e Gönder")').click();
+            await page.waitForTimeout(150);
+            const fineBtn = ayseCard.locator('button:has-text("75 TL Öde")');
+            check(await fineBtn.count() === 1, 'Kodes düğmesi "75 TL Öde"');
+            await fineBtn.click();
+            await page.waitForTimeout(180);
+            check(digits(await ayseCard.locator('.big-balance').innerText()) === 1925, 'Kodes bedeli 75 TL düştü');
+
+            // Emlak: özel ad, fiyat, tam set kirası, özel kare notu
+            await tab('Emlak');
+            check((await page.locator('.props-panel').innerText()).includes('Kızılay Meydanı') && (await page.locator('.props-panel').innerText()).includes('Çankaya Tepesi'), 'Emlak listesinde özel adlar');
+            await page.locator('.prop-button', { hasText: 'Kızılay Meydanı' }).click();
+            await page.waitForSelector('.overlay .modal');
+            const propModal = page.locator('.overlay .modal');
+            check((await propModal.innerText()).includes('120 TL') && (await propModal.innerText()).includes('İnşa bedeli: 60 TL'), 'Mülk modalı özel fiyat 120 / ev 60');
+            await propModal.locator('select').first().selectOption('2');
+            await propModal.locator('input[type="checkbox"]').check();
+            await propModal.locator('button:has-text("Ata")').click();
+            await page.waitForTimeout(150);
+            check(await stripBal(1) === 1880, 'Mert 120 TL ödedi (2.000−120)');
+            await propModal.locator('button[aria-label="Kapat"]').click();
+            await page.waitForSelector('.overlay', { state: 'detached' });
+
+            await page.locator('.prop-button', { hasText: 'Ulus' }).or(page.locator('.group').filter({ hasText: 'Kahverengi' }).locator('.prop-button').nth(1)).first().click();
+            await page.waitForSelector('.overlay .modal');
+            await page.locator('.overlay .modal select').first().selectOption('2');
+            await page.locator('.overlay .modal button:has-text("Ata")').click();
+            await page.waitForTimeout(150);
+            await page.locator('.overlay .modal button[aria-label="Kapat"]').click();
+            await page.waitForSelector('.overlay', { state: 'detached' });
+
+            const rentPanel = page.locator('.panel', { hasText: 'Kira Hesaplayıcı' }).first();
+            await rentPanel.locator('select').nth(0).selectOption('1');
+            await rentPanel.locator('select').nth(1).selectOption('1');
+            await rentPanel.locator('button:has-text("Hesapla")').click();
+            await page.waitForSelector('.rent-amount');
+            check(digits(await page.locator('.rent-amount').innerText()) === 20, 'Özel tam set kirası 20 TL');
+            const ayseBeforeRent = await stripBal(0);
+            await page.locator('.rent-result button:has-text("Öde")').click();
+            await page.waitForTimeout(180);
+            check(await stripBal(0) === ayseBeforeRent - 20, 'Kira 20 TL tahsil edildi');
+
+            await page.locator('.prop-button', { hasText: 'Dayanışma Sandığı' }).click();
+            await page.waitForSelector('.overlay .modal');
+            check((await page.locator('.overlay .modal').innerText()).includes('150'), 'Bağış karesi modalında özel tutar 150 TL');
+            await page.locator('.overlay .modal button[aria-label="Kapat"]').click();
+            await page.waitForSelector('.overlay', { state: 'detached' });
+
+            // Oturum dışa aktarma: şablon + kart seti JSON'da
+            const [sesDl] = await Promise.all([
+              page.waitForEvent('download'),
+              page.locator('.header-actions button:has-text("Dışa Aktar")').click()
+            ]);
+            const sesPath = '/tmp/v-e2e/oturum.json';
+            await sesDl.saveAs(sesPath);
+            const ses = JSON.parse(fs.readFileSync(sesPath, 'utf8'));
+            check(ses.state.boardName === 'Ankara Ligi' && ses.state.settings.startMoney === 2000, 'Oturum JSON tahta adı + ayarlar');
+            check(ses.state.properties.find(p => p.id === 1).name === 'Kızılay Meydanı' && ses.state.properties.find(p => p.id === 1).fullSetRent === 20, 'Oturum JSON özel kare');
+            check(ses.state.nasipCardSet.find(c => c.id === 15).title === 'Mahalle Aidatı' && ses.state.nasipCardSet.find(c => c.id === 15).moneyAmount === 40, 'Oturum JSON özel Nasip kartı');
+            check(ses.state.nasipCardSet.find(c => c.id === 1).moneyAmount === 250 && ses.state.kamuFonuCardSet.find(c => c.id === 1).moneyAmount === 250, 'Oturum JSON GoToStart eşitlemesi');
+
+            // Oturum sürerken API/motor şablonu değiştiremez -> UI'da düzenleyici yalnızca kurulumda; yeni oturumda korunur
+            await page.locator('.header-actions button:has-text("Yeni Oturum")').click();
+            await page.waitForSelector('.setup-panel[aria-label="Tahta şablonu"]', { timeout: 10000 });
+            await page.waitForTimeout(250);
+            const tplAfterNew = page.locator('.setup-panel[aria-label="Tahta şablonu"]');
+            check((await tplAfterNew.locator('.template-summary').innerText()).includes('Ankara Ligi'), 'Yeni oturumda özel şablon korunur');
+            const balNew = await page.locator('.setup-player .grow .muted').allInnerTexts();
+            check(balNew.length === 2 && balNew.every(t => digits(t) === 2000), 'Yeni oturum bakiyeleri 2.000 TL');
+
+            // Varsayılana dön -> sonra indirilen şablonu ve oturum yedeğini geri yükle
+            await tplAfterNew.locator('button:has-text("Varsayılana Dön")').click();
+            await page.waitForTimeout(300);
+            check((await rawText(tplAfterNew.locator('.panel-head'))).includes('Varsayılan'), 'Varsayılana Dön rozeti');
+            const balDef = await page.locator('.setup-player .grow .muted').allInnerTexts();
+            check(balDef.every(t => digits(t) === 1500), 'Varsayılana dönünce bakiyeler 1.500 TL');
+
+            await tplAfterNew.locator('input[type="file"]').setInputFiles(draftPath);
+            await page.waitForTimeout(400);
+            check((await tplAfterNew.locator('.template-summary').innerText()).includes('Ankara Ligi'), 'Şablon JSON yükleme geri getirir');
+
+            // Bozuk JSON reddi
+            fs.writeFileSync('/tmp/v-e2e/bozuk.json', '{ "type": "TontikopolySablon" }');
+            await tplAfterNew.locator('input[type="file"]').setInputFiles('/tmp/v-e2e/bozuk.json');
+            await page.waitForTimeout(250);
+            check((await tplAfterNew.locator('.message.error').innerText()).length > 3, 'Tahtasız şablon JSON hatası gösterilir');
+            check((await tplAfterNew.locator('.template-summary').innerText()).includes('Ankara Ligi'), 'Hatalı yükleme mevcut şablonu bozmaz');
+
+            // Oturum yedeğinden şablon çıkarma (önce varsayılana dön, sonra oturum.json yükle)
+            await tplAfterNew.locator('button:has-text("Varsayılana Dön")').click();
+            await page.waitForTimeout(250);
+            await tplAfterNew.locator('input[type="file"]').setInputFiles(sesPath);
+            await page.waitForTimeout(400);
+            check((await tplAfterNew.locator('.template-summary').innerText()).includes('Ankara Ligi'), 'Oturum yedeğinden şablon çıkarımı');
+
+            // Yerleşim denetimi: 10 genişlik × açık/koyu; kurulum + editör + oyun + modallar
+            const widths = [320, 360, 375, 390, 414, 768, 1024, 1280, 1440, 1920];
+            async function audit(tag, w, extraSelector) {
+              const res = await page.evaluate((sel) => {
+                const de = document.documentElement;
+                const out = { docOverflow: de.scrollWidth - de.clientWidth, bad: [] };
+                const sels = ['.panel', '.template-summary', '.tpl-modal', '.tpl-body', '.tpl-item', '.tpl-fields', '.player-panel', '.modal', '.wealth-table-wrap', '.board-wealth-panel', '.theme-toggle'];
+                if (sel) sels.push(sel);
+                for (const el of document.querySelectorAll(sels.join(','))) {
+                  const r = el.getBoundingClientRect();
+                  if (r.width === 0) continue;
+                  if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'auto')
+                    out.bad.push(el.className + ':' + el.scrollWidth + '>' + el.clientWidth);
+                  if (r.right > window.innerWidth + 1)
+                    out.bad.push(el.className + ':right=' + Math.round(r.right) + '>vw=' + window.innerWidth);
+                }
+                return out;
+              }, extraSelector || null);
+              lcheck(res.docOverflow <= 1 && res.bad.length === 0, `${tag} @${w}px`, JSON.stringify(res));
+            }
+
+            await page.evaluate(() => window.tontik?.theme?.setPreference(null));
+            for (const scheme of ['light', 'dark']) {
+              await page.emulateMedia({ colorScheme: scheme });
+              for (const w of widths) {
+                await page.setViewportSize({ width: w, height: 860 });
+                await page.waitForTimeout(90);
+                await audit(`kurulum-${scheme}`, w);
+              }
+            }
+            await page.emulateMedia({ colorScheme: 'light' });
+
+            await page.setViewportSize({ width: 390, height: 844 });
+            await tplAfterNew.locator('button:has-text("Tahtayı Özelleştir")').click();
+            await page.waitForSelector('.tpl-modal');
+            for (const w of [320, 375, 390, 768, 1280, 1920]) {
+              await page.setViewportSize({ width: w, height: 860 });
+              await page.waitForTimeout(90);
+              await audit('editor-liste', w);
+            }
+            await page.setViewportSize({ width: 320, height: 760 });
+            const firstArsa = page.locator('.tpl-item', { has: page.locator('input[aria-label="2. kare adı"]') });
+            await firstArsa.locator('button:has-text("Fiyat & Kiralar")').click();
+            await page.waitForTimeout(100);
+            await audit('editor-arsa-detay', 320);
+            await editorTab('Nasip');
+            const cn15 = page.locator('.tpl-item', { has: page.locator('input[aria-label="Nasip 15 başlığı"]') });
+            await cn15.locator('button:has-text("Metin / Tutar")').click();
+            await page.waitForTimeout(100);
+            await audit('editor-kart-detay', 320);
+            await editorTab('Genel');
+            for (const w of [320, 390, 1280]) {
+              await page.setViewportSize({ width: w, height: 860 });
+              await page.waitForTimeout(80);
+              await audit('editor-genel', w);
+            }
+            await page.locator('.tpl-foot button:has-text("Vazgeç")').click();
+            await page.waitForSelector('.tpl-modal', { state: 'detached' });
+
+            // Oyun ekranı genişlik denetimi (özel şablonla)
+            await page.setViewportSize({ width: 1280, height: 900 });
+            if (await page.locator('.preset-row button:has-text("10 tur")').count()) {
+              await page.locator('.preset-row button:has-text("10 tur")').click();
+              await page.waitForTimeout(120);
+            }
+            await page.locator('.start-btn').click();
+            await page.waitForSelector('.game-header');
+            await page.waitForTimeout(200);
+            check(await page.locator('.board-wealth-panel h2').innerText() === 'Servet Tablosu', 'Oyunda Servet Tablosu paneli');
+            check(await page.locator('.header-actions .theme-toggle').count() === 1, 'Üst çubukta tema düğmesi');
+            await closeBackupIfAny();
+            for (const t of ['Oyuncular', 'Emlak', 'Kartlar', 'Günlük']) {
+              await tab(t);
+              for (const w of [320, 390, 768, 1080, 1280, 1920]) {
+                await page.setViewportSize({ width: w, height: 860 });
+                await page.waitForTimeout(80);
+                await audit('oyun-' + t, w);
+              }
+            }
+
+            if (httpErrors.size) console.log('::error::HTTP HATALARI: ' + [...httpErrors].join(' | '));
+            check(consoleErrors.length === 0 && httpErrors.size === 0, 'Konsol / sayfa / HTTP hatası yok',
+              consoleErrors.slice(0, 2).join(' | ') + ' (konsol ' + consoleErrors.length + ', http ' + httpErrors.size + ')');
+          } catch (err) {
+            failed++;
+            console.log('::error::E2E EXCEPTION: ' + String(err?.message || err).split('\n')[0]);
+            try {
+              const snap = await page.evaluate(() => ({
+                url: location.href,
+                overlay: document.querySelector('.overlay')?.textContent?.replace(/\s+/g, ' ').slice(0, 300) || null,
+                msgs: [...document.querySelectorAll('.message,.alert')].map(e => e.textContent?.trim()).join(' | ').slice(0, 300),
+                body: document.body.innerText.replace(/\s+/g, ' ').slice(0, 500)
+              }));
+              console.log('::error::E2E SNAP: ' + JSON.stringify(snap));
+            } catch {}
+            try { await page.screenshot({ path: '/tmp/v-e2e/fail.png', fullPage: true }); } catch {}
+          } finally {
+            console.log(`::notice::E2E SONUÇ: ${passed} geçti, ${failed} kaldı`);
+            console.log(`::notice::LAYOUT SONUÇ: ${layoutPassed} geçti, ${layoutFailed} kaldı`);
+            await browser.close();
+            if (failed > 0 || layoutFailed > 0) process.exit(1);
+          }
+          JS_REG
+          cat > /tmp/v-e2e/items2to7.mjs <<'JS_M27'
+import { chromium } from 'playwright-core';
+import fs from 'node:fs';
+
+const BASE = 'http://127.0.0.1:5217/tontikopoly/';
+const expectedAssets = JSON.parse(fs.readFileSync('/tmp/v-e2e/expected-assets.json', 'utf8'));
+let passed = 0, failed = 0;
+const consoleErrors = [];
+const httpErrors = new Set();
+const tr = new Intl.NumberFormat('tr-TR');
+const digits = s => parseInt(String(s ?? '').replace(/[^0-9-]/g, '').replace(/(?!^)-/g, ''), 10);
+const tl = n => tr.format(n) + ' TL';
+const check = (ok, name, detail = '') => {
+  if (ok) { passed++; console.log('PASS', name); }
+  else { failed++; console.log(`::error::M2-7 FAIL: ${name} ${detail}`); }
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_BIN,
+  headless: true,
+  args: ['--no-sandbox', '--disable-dev-shm-usage']
+});
+// Bilerek en-US tarayıcı + varsayılan otomatik-ses ilkesi: uygulama kendi tr-TR kültürünü
+// ve gerçek kullanıcı hareketiyle ses açmayı kanıtlamalı.
+const context = await browser.newContext({
+  viewport: { width: 1280, height: 900 },
+  acceptDownloads: true,
+  locale: 'en-US',
+  colorScheme: 'light'
+});
+await context.addInitScript(() => {
+  const probe = { timeouts: [], oscStarts: [], gains: [], confettiSeenAt: [], confettiGoneAt: [] };
+  window.__probe = probe;
+  const nativeSetTimeout = window.setTimeout.bind(window);
+  window.setTimeout = (fn, ms, ...args) => {
+    if (typeof ms === 'number' && ms >= 2000 && ms <= 6000)
+      probe.timeouts.push({ ms, at: performance.now() });
+    return nativeSetTimeout(fn, ms, ...args);
+  };
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (AC) {
+    const origOsc = AC.prototype.createOscillator;
+    AC.prototype.createOscillator = function () {
+      const osc = origOsc.call(this);
+      const origStart = osc.start.bind(osc);
+      osc.start = when => {
+        probe.oscStarts.push({ when, at: performance.now() });
+        return origStart(when);
+      };
+      return osc;
+    };
+    const origGain = AC.prototype.createGain;
+    AC.prototype.createGain = function () {
+      const g = origGain.call(this);
+      const origSet = g.gain.setValueAtTime.bind(g.gain);
+      g.gain.setValueAtTime = (v, t) => { probe.gains.push(v); return origSet(v, t); };
+      return g;
+    };
+  }
+  new MutationObserver(muts => {
+    for (const m of muts) {
+      m.addedNodes.forEach(n => { if (n && n.classList && n.classList.contains('tontik-confetti')) probe.confettiSeenAt.push(performance.now()); });
+      m.removedNodes.forEach(n => { if (n && n.classList && n.classList.contains('tontik-confetti')) probe.confettiGoneAt.push(performance.now()); });
+    }
+  }).observe(document, { childList: true, subtree: true });
+});
+
+const page = await context.newPage();
+page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+page.on('pageerror', e => consoleErrors.push('pageerror: ' + e.message));
+page.on('response', r => { if (r.status() >= 400) httpErrors.add(r.status() + ' ' + r.url()); });
+page.on('dialog', d => d.accept());
+
+async function setField(loc, value) {
+  await loc.scrollIntoViewIfNeeded();
+  await loc.fill(String(value));
+  await loc.evaluate(el => el.blur());
+  await page.waitForTimeout(100);
+}
+async function waitSetup() {
+  await page.waitForSelector('button:has-text("Oturumu Başlat")', { timeout: 60000 });
+  await page.waitForFunction(() => !document.querySelector('.boot'));
+  await page.waitForTimeout(250);
+}
+async function closeBackupIfAny() {
+  const btn = page.locator('.backup-alert button:has-text("Kapat")');
+  if (await btn.count()) { await btn.click(); await page.waitForTimeout(80); }
+}
+async function addPlayers() {
+  for (const name of ['Ayşe', 'Mert']) {
+    if (await page.locator('.setup-player').count() >= (name === 'Ayşe' ? 1 : 2)) continue;
+    const before = await page.locator('.setup-player').count();
+    await page.locator('.add-player input').fill(name);
+    await page.locator('.add-player button[type="submit"]').click();
+    await page.waitForFunction(n => document.querySelectorAll('.setup-player').length === n, before + 1);
+  }
+}
+async function startKlasik() {
+  await waitSetup();
+  const klasik = page.locator('.mode-option', { hasText: 'Klasik' });
+  if (await klasik.count()) await klasik.click();
+  await addPlayers();
+  await page.locator('.start-btn').click();
+  await page.waitForSelector('.game-header .board-wealth-panel, .game-header');
+  await page.waitForSelector('.board-wealth-table tbody tr');
+  await closeBackupIfAny();
+  await page.waitForTimeout(150);
+}
+async function tab(name) {
+  await page.locator('.tab-nav[aria-label="Bölümler"] .tab-btn', { hasText: name }).first().click();
+  await page.waitForTimeout(160);
+}
+async function readBoardRows() {
+  return page.locator('.board-wealth-table tbody tr').evaluateAll(rows => rows.map(trEl => {
+    const tds = trEl.querySelectorAll('td');
+    return {
+      id: Number(trEl.dataset.playerId),
+      name: (tds[0].querySelector('strong')?.textContent || '').trim(),
+      nakitText: (tds[1].textContent || '').trim(),
+      mulkText: (tds[2].textContent || '').trim(),
+      toplamText: (tds[3].textContent || '').trim(),
+      leader: trEl.classList.contains('leader')
+    };
+  }));
+}
+async function emlakHeader() {
+  return ((await page.locator('.props-panel .panel-head .muted.small').textContent()) || '').trim();
+}
+async function openGroupProp(groupIndex, propIndex) {
+  await page.locator('.props-panel .group').nth(groupIndex).locator('.prop-button').nth(propIndex).click();
+  await page.waitForSelector('.overlay .modal');
+  return page.locator('.overlay .modal');
+}
+async function closeProp(modal) {
+  await modal.locator('button[aria-label="Kapat"]').click();
+  await page.waitForSelector('.overlay', { state: 'detached' });
+  await page.waitForTimeout(100);
+}
+async function assignInModal(modal, playerValue, charge = false) {
+  await modal.locator('select').first().selectOption(String(playerValue));
+  const cb = modal.locator('input[type="checkbox"]');
+  if (charge) await cb.check(); else await cb.uncheck();
+  await modal.locator('button:has-text("Ata")').click();
+  await page.waitForTimeout(160);
+}
+async function bankAdjust(playerValue, amount, note) {
+  await tab('Oyuncular');
+  const panel = page.locator('.panel', { hasText: 'Bakiye İşlemi' }).first();
+  await panel.locator('select').selectOption(String(playerValue));
+  await setField(panel.locator('input[type="number"]'), amount);
+  await panel.locator('input[maxlength="80"]').fill(note);
+  await panel.locator('button:has-text("Uygula")').click();
+  await page.waitForTimeout(180);
+}
+async function themeSnapshot() {
+  return page.evaluate(() => ({
+    attr: document.documentElement.getAttribute('data-theme'),
+    saved: localStorage.getItem('tontik-theme'),
+    bg: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
+    pressed: document.querySelector('.theme-toggle')?.getAttribute('aria-pressed') ?? null,
+    label: document.querySelector('.theme-toggle')?.getAttribute('aria-label') ?? null
+  }));
+}
+async function probeCounts() {
+  return page.evaluate(() => ({
+    timeouts: window.__probe.timeouts.length,
+    seen: window.__probe.confettiSeenAt.length,
+    gone: window.__probe.confettiGoneAt.length,
+    osc: window.__probe.oscStarts.length,
+    gains: window.__probe.gains.length
+  }));
+}
+async function verifyCelebration(before, tag) {
+  await page.waitForFunction(n => window.__probe.confettiSeenAt.length > n, before.seen, { timeout: 8000 });
+  await page.waitForTimeout(150);
+  const data = await page.evaluate(b => ({
+    timeouts: window.__probe.timeouts.slice(b.timeouts),
+    seenAt: window.__probe.confettiSeenAt[b.seen],
+    osc: window.__probe.oscStarts.slice(b.osc),
+    gains: window.__probe.gains.slice(b.gains)
+  }), before);
+  const matched = data.timeouts.find(t => Math.abs((t.at + t.ms) - data.seenAt) < 500);
+  check(Boolean(matched) && matched.ms >= 2000 && matched.ms <= 6000,
+    `M7 (${tag}): zamanlayıcı 2.000–6.000 ms aralığında`,
+    JSON.stringify({ timeouts: data.timeouts, seenAt: data.seenAt }));
+  if (matched) {
+    const actual = data.seenAt - matched.at;
+    check(actual >= matched.ms - 30 && actual <= matched.ms + 500,
+      `M7 (${tag}): konfeti gerçek gecikmeyle (${Math.round(actual)} ms / plan ${matched.ms} ms)`);
+  }
+  check(data.osc.length >= 4, `M7 (${tag}): WebAudio ezgi notaları çalındı (${data.osc.length} osilatör)`);
+  check(data.gains.some(g => g > 0 && g <= 0.1) && data.gains.every(g => g <= 0.1),
+    `M7 (${tag}): ses kazancı kısık (<= 0,10)`, JSON.stringify(data.gains));
+  if (data.osc.length >= 2) {
+    const spanMs = (data.osc[data.osc.length - 1].when - data.osc[0].when) * 1000;
+    check(spanMs <= 600, `M7 (${tag}): ezgi kısa arpej (~${Math.round(spanMs + 450)} ms)`);
+    check(Math.abs(data.osc[0].at - data.seenAt) < 450, `M7 (${tag}): ses konfetiyle aynı anda`);
+  }
+  await page.waitForFunction(n => window.__probe.confettiGoneAt.length > n, before.gone, { timeout: 5500 });
+  const life = await page.evaluate(b => window.__probe.confettiGoneAt[b.gone] - window.__probe.confettiSeenAt[b.seen], before);
+  check(life >= 800 && life <= 4500 && await page.locator('canvas.tontik-confetti').count() === 0,
+    `M7 (${tag}): konfeti kendini temizledi (${Math.round(life)} ms)`);
+}
+
+try {
+  await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+  await waitSetup();
+
+  // ---------- MADDE 2: tr-TR (en-US tarayıcıda) ----------
+  await page.locator('.mode-option', { hasText: 'Miras' }).click();
+  await page.waitForTimeout(120);
+  const presets = (await page.locator('.preset-row button').allInnerTexts()).map(s => s.trim());
+  check(['2.500 TL', '3.000 TL', '4.000 TL'].every(x => presets.includes(x)), 'M2: Miras hazır hedefleri 2.500 / 3.000 / 4.000 TL', JSON.stringify(presets));
+  await page.locator('.mode-option', { hasText: 'Klasik' }).click();
+  await page.waitForTimeout(100);
+
+  const tplPanel = page.locator('.setup-panel[aria-label="Tahta şablonu"]');
+  await tplPanel.locator('button:has-text("Tahtayı Özelleştir")').click();
+  await page.waitForSelector('.tpl-modal');
+  const row2 = page.locator('.tpl-item', { has: page.locator('input[aria-label="2. kare adı"]') });
+  await row2.locator('button:has-text("Fiyat & Kiralar")').click();
+  await page.waitForSelector('.tpl-item.open .tpl-fields');
+  await setField(row2.locator('label:has-text("Satın alma fiyatı") input'), 2500);
+  await setField(row2.locator('label:has-text("Ev / Konak maliyeti") input'), 1500);
+  await page.locator('.tpl-tabs .tab-btn', { hasText: 'Genel' }).click();
+  await page.waitForTimeout(120);
+  await setField(page.locator('label:has-text("Başlangıç parası") input'), 12500);
+  await setField(page.locator('label:has-text("Başlangıç geçiş bonusu") input'), 1250);
+  await setField(page.locator('label:has-text("Kodes çıkış bedeli") input'), 1100);
+  await page.locator('.tpl-foot button:has-text("Kaydet ve Uygula")').click();
+  await page.waitForSelector('.tpl-modal', { state: 'detached', timeout: 10000 });
+  await page.waitForTimeout(200);
+
+  const summary = (await tplPanel.locator('.template-summary').innerText()).replace(/\s+/g, ' ');
+  check(summary.includes('Başlangıç 12.500 TL') && summary.includes('Geçiş +1.250 TL') && summary.includes('Kodes çıkışı 1.100 TL'),
+    'M2: şablon özeti 12.500 / +1.250 / 1.100 TL', summary);
+  check(!/\d,\d{3}\s*TL/.test(summary), 'M2: şablon özetinde en-US virgüllü binlik yok', summary);
+
+  await addPlayers();
+  const setupPlayerTexts = await page.locator('.setup-player').allInnerTexts();
+  check(setupPlayerTexts.length === 2 && setupPlayerTexts.every(t => t.includes('12.500 TL')), 'M2: kurulum oyuncu bakiyeleri 12.500 TL');
+  await page.locator('.start-btn').click();
+  await page.waitForSelector('.board-wealth-table tbody tr');
+  await closeBackupIfAny();
+  await page.waitForTimeout(150);
+
+  const stripBalances = (await page.locator('.player-card .balance').allInnerTexts()).map(s => s.trim());
+  check(stripBalances.length === 2 && stripBalances.every(t => t === '12.500 TL'), 'M2: üst şerit bakiyeleri tam "12.500 TL"', JSON.stringify(stripBalances));
+  const passLabel = (await page.locator('.player-panel').nth(0).locator('.pass-start-btn').innerText()).trim();
+  check(passLabel.includes('+1.250 TL'), 'M2: geçiş düğmesi +1.250 TL', passLabel);
+  await page.locator('.player-panel').nth(0).locator('.pass-start-btn').click();
+  await page.waitForTimeout(160);
+  check(((await page.locator('.player-panel').nth(0).locator('.big-balance').innerText()).trim()) === '13.750 TL', 'M2: geçiş sonrası 13.750 TL');
+
+  const mertPanel = page.locator('.player-panel').nth(1);
+  await mertPanel.locator('button:has-text("Kodes\'e Gönder")').click();
+  await page.waitForTimeout(130);
+  const kodesBtn = mertPanel.locator('button:has-text("1.100 TL Öde")');
+  check(await kodesBtn.count() === 1, 'M2: Kodes düğmesi "1.100 TL Öde"');
+  await kodesBtn.click();
+  await page.waitForTimeout(160);
+  check(((await mertPanel.locator('.big-balance').innerText()).trim()) === '11.400 TL', 'M2: Kodes sonrası Mert 11.400 TL');
+  await bankAdjust(1, 2300, 'Düzeltme');
+  check(((await page.locator('.player-panel').nth(0).locator('.big-balance').innerText()).trim()) === '16.050 TL', 'M2: +2.300 işlem sonrası 16.050 TL');
+
+  // ---------- MADDE 5 + MADDE 3 + MADDE 2 (Emlak / kira / günlük) ----------
+  check((await page.locator('.board-wealth-panel h2').innerText()).trim() === 'Servet Tablosu', 'M5: başlık tam "Servet Tablosu"');
+  const aboveTabs = await page.evaluate(() => {
+    const panel = document.querySelector('.board-wealth-panel');
+    const nav = document.querySelector('.tab-nav');
+    return Boolean(panel && nav && (panel.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING));
+  });
+  check(aboveTabs, 'M5: tablo tahtada sekmelerin üstünde');
+  let rows = await readBoardRows();
+  check(rows.length === 2 && rows[0].id === 1 && rows[0].nakitText === '16.050' && rows[0].mulkText === '0' && rows[0].toplamText === '16.050 TL',
+    'M5: canlı başlangıç satırları (nakit + 0 mülk)', JSON.stringify(rows));
+
+  await tab('Emlak');
+  check(await emlakHeader() === 'Sahipli mülk: 0 / 40', 'M3: başlangıç etiketi "Sahipli mülk: 0 / 40"', await emlakHeader());
+  const kiraOptions = await page.locator('.panel', { hasText: 'Kira Hesaplayıcı' }).first().locator('select').nth(3).locator('option').allInnerTexts();
+  check(kiraOptions.some(t => t.includes('Uğrak 1,5 kat')) && !kiraOptions.some(t => t.includes('1.5 kat')),
+    'M2: kira türü seçeneği "Uğrak 1,5 kat"', JSON.stringify(kiraOptions));
+
+  // Kahverengi grup: id1 (2.500 TL) ve id3 (60 TL) Mert'e bedelsiz devir.
+  let modal = await openGroupProp(0, 0);
+  let modalText = (await modal.innerText()).replace(/\s+/g, ' ');
+  check(modalText.includes('2.500 TL') && modalText.includes('İnşa bedeli: 1.500 TL'), 'M2: mülk modalı 2.500 / 1.500 TL', modalText.slice(0, 220));
+  await assignInModal(modal, 2, false);
+  modalText = (await modal.innerText()).replace(/\s+/g, ' ');
+  check(modalText.includes('İpotek Et (+1.250 TL)') && modalText.includes("Kamu Fonu'na Sat (+1.875 TL"),
+    'M2: ipotek +1.250 / Kamu Fonu %75 satış +1.875 TL', modalText.slice(-260));
+  await closeProp(modal);
+  check(await emlakHeader() === 'Sahipli mülk: 1 / 40', 'M3: 1 mülk -> Sahipli mülk: 1 / 40', await emlakHeader());
+  rows = await readBoardRows();
+  const mertAfterP1 = rows.find(r => r.id === 2);
+  check(mertAfterP1.mulkText === '2.500' && mertAfterP1.toplamText === tl(11400 + 2500),
+    'M5: Mert mülk sütunu tapu fiyatı 2.500 (%75 olan 1.875 değil)', JSON.stringify(mertAfterP1));
+
+  modal = await openGroupProp(0, 1);
+  await assignInModal(modal, 2, false);
+  await closeProp(modal);
+  check(await emlakHeader() === 'Sahipli mülk: 2 / 40', 'M3: 2 mülk -> Sahipli mülk: 2 / 40');
+  rows = await readBoardRows();
+  check(rows.find(r => r.id === 2).mulkText === '2.560' && rows.find(r => r.id === 2).toplamText === tl(11400 + 2560),
+    'M5: Mert iki tapu 2.500 + 60 = 2.560', JSON.stringify(rows.find(r => r.id === 2)));
+
+  // Ev kur (1.500 TL): nakit düşer, mülk sütunu değişmez (ev tapu fiyatına eklenmez).
+  modal = await openGroupProp(0, 0);
+  await modal.locator('button:has-text("+ Ev/Konak Kur")').click();
+  await page.waitForTimeout(180);
+  await closeProp(modal);
+  rows = await readBoardRows();
+  check(rows.find(r => r.id === 2).nakitText === '9.900' && rows.find(r => r.id === 2).mulkText === '2.560' && rows.find(r => r.id === 2).toplamText === tl(9900 + 2560),
+    'M5: ev kurulunca nakit 9.900, mülk yine 2.560', JSON.stringify(rows.find(r => r.id === 2)));
+
+  // Grupta ev varken ipotek kural gereği kapalıdır; önce evi sat (+750 iade), sonra id3'ü ipotek et (+30).
+  modal = await openGroupProp(0, 0);
+  await modal.locator('button:has-text("− Ev/Konak Sat")').click();
+  await page.waitForTimeout(180);
+  await closeProp(modal);
+  rows = await readBoardRows();
+  check(rows.find(r => r.id === 2).nakitText === '10.650' && rows.find(r => r.id === 2).mulkText === '2.560',
+    'M5: ev satışı +750 iade (10.650 nakit, mülk 2.560)', JSON.stringify(rows.find(r => r.id === 2)));
+  modal = await openGroupProp(0, 1);
+  await modal.locator('button:has-text("İpotek Et")').click();
+  await page.waitForTimeout(180);
+  check(!(await modal.innerText()).includes('Renk grubunda ev/konak varken'), 'M5: ev satılınca ipotek uygulanır');
+  await closeProp(modal);
+  rows = await readBoardRows();
+  check(rows.find(r => r.id === 2).nakitText === '10.680' && rows.find(r => r.id === 2).mulkText === '2.560' && rows.find(r => r.id === 2).toplamText === tl(10680 + 2560),
+    'M5: ipotekli mülk tam tapu fiyatıyla sayılır', JSON.stringify(rows.find(r => r.id === 2)));
+
+  // Uğrak grubu: id5 + id15 Ayşe'ye (200 + 200 = 400 TL).
+  const ugrakGroup = await page.locator('.props-panel .group').evaluateAll(gs => gs.findIndex(g => /Uğrak/i.test(g.querySelector('.group-head')?.textContent || '')));
+  check(ugrakGroup >= 0, 'M5: Uğrak grubu bulundu', String(ugrakGroup));
+  for (const idx of [0, 1]) {
+    modal = await openGroupProp(ugrakGroup, idx);
+    await assignInModal(modal, 1, false);
+    await closeProp(modal);
+  }
+  check(await emlakHeader() === 'Sahipli mülk: 4 / 40', 'M3: tüm oyuncularda toplam 4 mülk -> Sahipli mülk: 4 / 40', await emlakHeader());
+  rows = await readBoardRows();
+  check(rows.find(r => r.id === 1).mulkText === '400' && rows.find(r => r.id === 1).toplamText === tl(16050 + 400),
+    'M5: Ayşe 2 Uğrak = 400 mülk', JSON.stringify(rows.find(r => r.id === 1)));
+
+  const rentPanel = page.locator('.panel', { hasText: 'Kira Hesaplayıcı' }).first();
+  await rentPanel.locator('select').nth(0).selectOption('5');
+  await rentPanel.locator('select').nth(1).selectOption('2');
+  await rentPanel.locator('select').nth(3).selectOption('NasipUgrakNoktasi');
+  await rentPanel.locator('button:has-text("Hesapla")').click();
+  await page.waitForSelector('.rent-amount');
+  const rentText = (await page.locator('.rent-result').innerText()).replace(/\s+/g, ' ');
+  check(rentText.includes('75 TL') && rentText.includes('Nasip 1,5 kat') && !rentText.includes('1.5'),
+    'M2: Uğrak Nasip kirası 50 × 1,5 = 75 TL ve "1,5 kat"', rentText);
+
+  // Canlı sıralama: Mert'e +5.000 -> 17.490 ile Ayşe'yi (16.450) geçip 1. sıraya canlı çıkar.
+  await bankAdjust(2, 5000, 'Liderlik');
+  rows = await readBoardRows();
+  check(rows[0].id === 2 && rows[0].leader && rows[0].nakitText === '15.680' && rows[0].toplamText === '18.240 TL' && rows[1].id === 1,
+    'M5: işlem sonrası azalan sıra canlı güncellenir (Mert 18.240 > Ayşe 16.450)', JSON.stringify(rows));
+
+  await tab('Emlak');
+  modal = await openGroupProp(ugrakGroup, 1);
+  await assignInModal(modal, 0, false);
+  await closeProp(modal);
+  check(await emlakHeader() === 'Sahipli mülk: 3 / 40', 'M3: sahipsiz bırakınca Sahipli mülk: 3 / 40', await emlakHeader());
+
+  await tab('Günlük');
+  const logText = (await page.locator('.tab-body').innerText()).replace(/\s+/g, ' ');
+  check(logText.includes('12.500 TL') && logText.includes('+2.300 TL') && logText.includes('1.100 TL') && logText.includes('Maliyet: 1.500 TL'),
+    'M2: günlük kayıtları tr-TR binlik ayırıcılı', logText.slice(0, 260));
+  const allText = await page.locator('body').innerText();
+  check(!/\d,\d{3}\s*TL/.test(allText) && !allText.includes('1.5 kat'), 'M2: ekranda en-US para veya "1.5 kat" kalmadı');
+
+  // ---------- MADDE 6: tema (sistem varsayılanı + kalıcı seçim) ----------
+  await tab('Oyuncular');
+  let th = await themeSnapshot();
+  check(th.attr === null && th.saved === null && th.bg === '#f4f1ea' && th.pressed === 'false',
+    'M6: kayıt yokken açık sistem teması izlenir', JSON.stringify(th));
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForFunction(() => document.querySelector('.theme-toggle')?.getAttribute('aria-pressed') === 'true', null, { timeout: 3000 });
+  th = await themeSnapshot();
+  check(th.attr === null && th.saved === null && th.bg === '#14110f' && th.label === 'Açık temaya geç',
+    'M6: kayıt yokken sistem koyuya geçince arayüz + düğme canlı izler', JSON.stringify(th));
+
+  await page.locator('.header-actions .theme-toggle').click();
+  await page.waitForTimeout(150);
+  th = await themeSnapshot();
+  check(th.attr === 'light' && th.saved === 'light' && th.bg === '#f4f1ea' && th.pressed === 'false',
+    'M6: koyu sistemde Açık seçimi sistemi ezer ve localStorage’a yazılır', JSON.stringify(th));
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.header-actions .theme-toggle');
+  await closeBackupIfAny();
+  await page.waitForFunction(() => document.querySelector('.theme-toggle')?.getAttribute('aria-label') === 'Koyu temaya geç');
+  th = await themeSnapshot();
+  check(th.attr === 'light' && th.saved === 'light' && th.bg === '#f4f1ea' && th.pressed === 'false',
+    'M6: yeniden yüklemede Açık tercihi hatırlanır', JSON.stringify(th));
+
+  await page.locator('.header-actions .theme-toggle').click();
+  await page.waitForTimeout(150);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForTimeout(180);
+  th = await themeSnapshot();
+  check(th.attr === 'dark' && th.saved === 'dark' && th.bg === '#14110f' && th.pressed === 'true',
+    'M6: Koyu seçimi kaydedilir; açık sistem tercihi bunu bozmaz', JSON.stringify(th));
+
+  await page.locator('.header-actions button:has-text("Yeni Oturum")').click();
+  await waitSetup();
+  const setupTheme = await page.evaluate(() => ({
+    attr: document.documentElement.getAttribute('data-theme'),
+    bg: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
+  }));
+  check(setupTheme.attr === 'dark' && setupTheme.bg === '#14110f', 'M6: Yeni Oturum sonrası kurulumda da koyu tercih korunur', JSON.stringify(setupTheme));
+  await startKlasik();
+  th = await themeSnapshot();
+  check(th.attr === 'dark' && th.pressed === 'true', 'M6: yeni oturum tahtasında düğme kayıtlı koyu durumla açılır', JSON.stringify(th));
+  await page.evaluate(() => window.tontik.theme.setPreference(null));
+  await page.waitForTimeout(150);
+  th = await themeSnapshot();
+  check(th.attr === null && th.saved === null && th.bg === '#f4f1ea' && th.pressed === 'false',
+    'M6: tercih temizlenince yeniden sistem (açık) izlenir', JSON.stringify(th));
+
+  // ---------- MADDE 7a: Klasik + kazanan seçimi ----------
+  let before = await probeCounts();
+  await page.locator('.header-actions button:has-text("Oturumu Bitir")').click();
+  await page.waitForSelector('.overlay select');
+  await page.locator('.overlay select').selectOption('2');
+  const tEnd = Date.now();
+  const [dl1] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('.overlay button:has-text("Bitir ve Kaydet")').click()
+  ]);
+  await waitSetup();
+  const setupDelay = Date.now() - tEnd;
+  const atSetup = await probeCounts();
+  check(setupDelay < 1800 && atSetup.seen === before.seen,
+    `M7 (Klasik): kuruluma dönüş kutlamayı beklemez (${setupDelay} ms < 2 sn alt sınır)`);
+  const mem1Path = '/tmp/v-e2e/ani-klasik.json';
+  await dl1.saveAs(mem1Path);
+  const mem1 = JSON.parse(fs.readFileSync(mem1Path, 'utf8'));
+  check(mem1.winnerId === 2 && (mem1.winnerName || '').includes('Mert'), 'M7 (Klasik): anı dosyası seçilen kazananı taşır', mem1.winnerName);
+  await verifyCelebration(before, 'Klasik kazanan');
+
+  // ---------- MADDE 7b: Klasik + "Kazanan yok" ----------
+  await startKlasik();
+  before = await probeCounts();
+  await page.locator('.header-actions button:has-text("Oturumu Bitir")').click();
+  await page.waitForSelector('.overlay select');
+  const noWinnerValue = await page.locator('.overlay select').inputValue();
+  check(noWinnerValue === '0', 'M7 (Kazanan yok): varsayılan seçim "Kazanan yok"', noWinnerValue);
+  const [dl2] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('.overlay button:has-text("Bitir ve Kaydet")').click()
+  ]);
+  await dl2.saveAs('/tmp/v-e2e/ani-kazanansiz.json');
+  await waitSetup();
+  await sleep(6300);
+  const afterNoWinner = await probeCounts();
+  check(afterNoWinner.timeouts === before.timeouts && afterNoWinner.seen === before.seen && afterNoWinner.osc === before.osc,
+    'M7 (Kazanan yok): kazanan seçilmezse konfeti/ses zamanlanmaz', JSON.stringify({ before, afterNoWinner }));
+
+  // ---------- MADDE 7c: Yıldırım tasfiye + otomatik kazanan ----------
+  await page.locator('.mode-option', { hasText: 'Yıldırım' }).click();
+  await page.waitForTimeout(120);
+  await setField(page.locator('input[aria-label="Serbest tur sayısı"]'), 2);
+  await addPlayers();
+  await page.locator('.start-btn').click();
+  await page.waitForSelector('.mode-strip');
+  await closeBackupIfAny();
+  check((await page.locator('.mode-strip').innerText()).includes('Tur 1 / 2'), 'M7 (Yıldırım): 2 turluk oyun başladı');
+  const bankerPass = page.locator('.player-panel').nth(0).locator('.pass-start-btn');
+  await bankerPass.click();
+  await page.waitForTimeout(180);
+  check((await page.locator('.mode-strip').innerText()).includes('Tur 2 / 2'), 'M7 (Yıldırım): Tur 2 / 2');
+  await page.locator('.player-panel').nth(0).locator('.pass-start-btn').click();
+  await page.waitForSelector('#finish-title');
+  const finishTitle = (await page.locator('#finish-title').innerText()).trim();
+  check(finishTitle.startsWith('Kazanan:'), 'M7 (Yıldırım): kazanan belirlendi: ' + finishTitle);
+  before = await probeCounts();
+  const [dl3] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('.overlay button:has-text("Tasfiye Et ve Oturumu Bitir")').click()
+  ]);
+  await waitSetup();
+  const mem3Path = '/tmp/v-e2e/ani-yildirim.json';
+  await dl3.saveAs(mem3Path);
+  const mem3 = JSON.parse(fs.readFileSync(mem3Path, 'utf8'));
+  check(Array.isArray(mem3.finalWealth) && mem3.finalWealth.length === 2 && (mem3.winnerIds?.length ?? 0) >= 1,
+    'M7 (Yıldırım): tasfiye dökümü + kazanan anıya yazıldı');
+  await verifyCelebration(before, 'Yıldırım tasfiye');
+
+  // ---------- MADDE 4: PWA manifest + ikonlar + SW tam önbellek + çevrimdışı ----------
+  const manifestUrl = await page.locator('link[rel="manifest"]').getAttribute('href');
+  check(Boolean(manifestUrl) && new URL(manifestUrl, BASE).href === BASE + 'manifest.json',
+    'M4: manifest bağlantısı /tontikopoly/manifest.json', String(manifestUrl));
+  const pwa = await page.evaluate(async () => {
+    const res = await fetch('manifest.json');
+    const manifest = await res.json();
+    const manifestBase = new URL('manifest.json', document.baseURI);
+    const iconChecks = [];
+    for (const icon of manifest.icons || []) {
+      const url = new URL(icon.src, manifestBase).href;
+      const img = new Image();
+      const loaded = await new Promise(resolve => {
+        img.onload = () => resolve({ ok: true, w: img.naturalWidth, h: img.naturalHeight });
+        img.onerror = () => resolve({ ok: false, w: 0, h: 0 });
+        img.src = url;
+      });
+      iconChecks.push({ sizes: icon.sizes, purpose: icon.purpose, type: icon.type, url, ...loaded });
+    }
+    return {
+      status: res.status,
+      name: manifest.name,
+      shortName: manifest.short_name,
+      display: manifest.display,
+      themeColor: manifest.theme_color,
+      startUrl: new URL(manifest.start_url, manifestBase).href,
+      scope: new URL(manifest.scope, manifestBase).href,
+      metaTheme: document.querySelector('meta[name="theme-color"]')?.content || null,
+      appleIcon: document.querySelector('link[rel="apple-touch-icon"]')?.href || null,
+      iconChecks
+    };
+  });
+  check(pwa.status === 200 && pwa.name === 'Tontikopoly' && pwa.shortName === 'Tontikopoly',
+    'M4: manifest adı Tontikopoly', JSON.stringify(pwa));
+  check(pwa.display === 'standalone' && pwa.startUrl === BASE && pwa.scope === BASE,
+    'M4: standalone + alt yol start_url/scope', `${pwa.display} ${pwa.startUrl}`);
+  check(pwa.themeColor === '#0f766e' && pwa.metaTheme === '#0f766e' && pwa.appleIcon === BASE + 'icon-192.png',
+    'M4: tema rengi + apple-touch-icon', `${pwa.themeColor} / ${pwa.metaTheme}`);
+  const any192 = pwa.iconChecks.find(i => i.sizes === '192x192' && i.purpose === 'any');
+  const any512 = pwa.iconChecks.find(i => i.sizes === '512x512' && i.purpose === 'any');
+  check(any192?.ok && any192.w === 192 && any192.h === 192 && any192.type === 'image/png',
+    'M4: 192x192 PNG gerçekten 192×192 yükleniyor', JSON.stringify(any192));
+  check(any512?.ok && any512.w === 512 && any512.h === 512 && any512.type === 'image/png',
+    'M4: 512x512 PNG gerçekten 512×512 yükleniyor', JSON.stringify(any512));
+
+  const swInfo = await page.evaluate(async () => {
+    const reg = await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) {
+      await new Promise(resolve => {
+        const timer = setTimeout(resolve, 8000);
+        navigator.serviceWorker.addEventListener('controllerchange', () => { clearTimeout(timer); resolve(); }, { once: true });
+      });
+    }
+    const swText = await (await fetch(new URL('sw.js', reg.scope).href)).text();
+    return {
+      scope: reg.scope,
+      script: reg.active?.scriptURL || null,
+      controlled: Boolean(navigator.serviceWorker.controller),
+      hasBuildPlaceholder: swText.includes('__TONTIK_BUILD_ID__'),
+      hasListPlaceholder: swText.includes('__TONTIK_PRECACHE__')
+    };
+  });
+  check(swInfo.scope === BASE && swInfo.script === BASE + 'sw.js' && swInfo.controlled,
+    'M4: SW /tontikopoly/ kapsamında etkin ve sayfayı kontrol ediyor', JSON.stringify(swInfo));
+  check(!swInfo.hasBuildPlaceholder && !swInfo.hasListPlaceholder,
+    'M4: yayın adımı sw.js sürüm + tam liste yer tutucularını doldurdu');
+
+  check(expectedAssets.length >= 25, `M4: yayında ${expectedAssets.length} sıkıştırılmamış dosya bekleniyor`);
+  const cacheAudit = await page.evaluate(async paths => {
+    const names = (await caches.keys()).filter(n => n.startsWith('tontikopoly-') && n !== 'tontikopoly-dev');
+    if (names.length !== 1) return { names, count: 0, missing: paths };
+    const cache = await caches.open(names[0]);
+    const keys = await cache.keys();
+    const missing = [];
+    for (const p of paths) {
+      const hit = await cache.match(new URL(p, location.origin + '/tontikopoly/').href);
+      if (!hit) missing.push(p);
+    }
+    return { names, count: keys.length, missing };
+  }, expectedAssets);
+  check(cacheAudit.missing.length === 0 && cacheAudit.count >= expectedAssets.length,
+    `M4: yayımlanan ${expectedAssets.length} dosyanın TAMAMI önbellekte (${cacheAudit.count} anahtar)`,
+    JSON.stringify({ names: cacheAudit.names, missing: cacheAudit.missing.slice(0, 10) }));
+
+  await startKlasik();
+  await page.waitForTimeout(500); // state-v3 yazılsın; çevrimdışı yeni sekmede canlı oturum da doğrulansın.
+  await context.setOffline(true);
+  const offlineErrors = [];
+  const offlinePage = await context.newPage();
+  offlinePage.on('console', m => { if (m.type() === 'error') offlineErrors.push(m.text()); });
+  offlinePage.on('pageerror', e => offlineErrors.push('pageerror: ' + e.message));
+  try {
+    await offlinePage.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await offlinePage.waitForSelector('.game-header .board-wealth-table, .board-wealth-table', { timeout: 45000 });
+    await offlinePage.waitForFunction(() => !document.querySelector('.boot'), null, { timeout: 30000 });
+    const offState = await offlinePage.evaluate(() => ({
+      balances: [...document.querySelectorAll('.player-card .balance')].map(e => e.textContent.trim()),
+      wealthTitle: document.querySelector('.board-wealth-panel h2')?.textContent?.trim() || null,
+      errorUi: getComputedStyle(document.querySelector('#blazor-error-ui')).display
+    }));
+    check(offState.balances.length === 2 && offState.balances.every(b => b === '12.500 TL') && offState.wealthTitle === 'Servet Tablosu' && offState.errorUi === 'none',
+      'M4: internet KAPALIYKEN yeni sekme tam uygulamayı + kayıtlı oturumu + Servet Tablosunu açar', JSON.stringify(offState));
+    await offlinePage.goto(BASE + 'index.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await offlinePage.waitForSelector('.board-wealth-table tbody tr', { timeout: 45000 });
+    check(await offlinePage.locator('.player-card').count() === 2, 'M4: çevrimdışı index.html gezinmesi de çalışır');
+    check(offlineErrors.length === 0, 'M4: çevrimdışı açılışta konsol/sayfa hatası yok', JSON.stringify(offlineErrors));
+  } finally {
+    await context.setOffline(false);
+    await offlinePage.close();
+  }
+
+  check(consoleErrors.length === 0, 'M2-7: çevrimiçi akışta konsol/sayfa hatası yok', JSON.stringify(consoleErrors.slice(0, 3)));
+  check(httpErrors.size === 0, 'M2-7: HTTP 4xx/5xx yok', JSON.stringify([...httpErrors]));
+} catch (err) {
+  failed++;
+  console.log('::error::M2-7 EXCEPTION: ' + String(err?.stack || err).split('\n').slice(0, 4).join(' | '));
+  try {
+    const snap = await page.evaluate(() => ({
+      url: location.href,
+      overlay: document.querySelector('.overlay')?.textContent?.replace(/\s+/g, ' ').slice(0, 250) || null,
+      body: document.body.innerText.replace(/\s+/g, ' ').slice(0, 500)
+    }));
+    console.log('::error::M2-7 SNAP: ' + JSON.stringify(snap));
+  } catch { }
+} finally {
+  console.log(`::notice::MADDE 2-7 SONUÇ: ${passed} geçti, ${failed} kaldı`);
+  await browser.close();
+  if (failed > 0) process.exit(1);
+}
+
+          JS_M27
+          export CHROME_BIN
+          echo "=== Aşama A: Madde 1 (Yeni Oturum) ==="
+          node /tmp/v-e2e/item1.mjs
+          echo "=== Aşama B: PR #5 E2E + yerleşim regresyonu ==="
+          node /tmp/v-e2e/check.mjs
+          echo "=== Aşama C: Madde 2–7 + PWA çevrimdışı (en-US tarayıcı) ==="
+          node /tmp/v-e2e/items2to7.mjs
+          echo "--- HTTP 404 özeti ---"
+          grep " 404 " /tmp/v-http.log | sed 's/.*"GET /GET /' | sort | uniq -c || true
