@@ -52,6 +52,14 @@ jobs:
           Eq(def.Properties.Count, 40, "varsayılan 40 kare");
           Eq(def.NasipCards.Count, 16, "varsayılan 16 Nasip");
           Eq(def.KamuFonuCards.Count, 16, "varsayılan 16 Kamu Fonu");
+          if (TemplateRules.IsCustomized(def))
+          {
+              var lt = GameSerializer.ToJson(TemplateRules.Normalize(def)).Split('\n');
+              var ld = GameSerializer.ToJson(TemplateRules.CreateDefault()).Split('\n');
+              for (int i = 0; i < Math.Min(lt.Length, ld.Length); i++)
+                  if (lt[i] != ld[i]) { Console.WriteLine($"::error::DIAG satır {i}: t={lt[i].Trim()} | d={ld[i].Trim()}"); break; }
+              Console.WriteLine($"::error::DIAG uzunluk t={lt.Length} d={ld.Length}");
+          }
           Check(!TemplateRules.IsCustomized(def), "varsayılan şablon özel sayılmaz");
           Eq(def.Type, GameData.TemplateArchiveType, "şablon arşiv türü");
 
@@ -145,23 +153,23 @@ jobs:
           Eq(ayse.Balance, 2250, "bankacı +250 alır");
           Eq(eng.State.CurrentRound, 2, "bankacı geçişi turu ilerletir");
           Check(eng.UndoLast().Success, "geçiş geri alma");
-          Eq(ayse.Balance, 2000, "geçiş geri alınınca 2000");
+          Eq(eng.GetPlayer(ayse.Id)!.Balance, 2000, "geçiş geri alınınca 2000");
           Eq(eng.State.CurrentRound, 1, "geçiş geri alınınca tur 1");
           Check(eng.PassStart(mert.Id).Success, "diğer oyuncu geçişi");
-          Eq(mert.Balance, 2250, "diğer oyuncu +250 alır");
+          Eq(eng.GetPlayer(mert.Id)!.Balance, 2250, "diğer oyuncu +250 alır");
           Eq(eng.State.CurrentRound, 1, "diğer oyuncu turu ilerletmez");
           Check(eng.UndoLast().Success, "diğer geçiş geri alma");
 
           Check(eng.SetKodes(ayse.Id, true).Success, "Ayşe Kodes'te");
-          int beforeFine = ayse.Balance;
+          int beforeFine = eng.GetPlayer(ayse.Id)!.Balance;
           Check(eng.PayKodesFine(ayse.Id).Success, "Kodes bedeli öde");
-          Eq(ayse.Balance, beforeFine - 75, "Kodes bedeli 75 düşer");
-          Check(!ayse.IsInKodes, "Kodes'ten çıktı");
+          Eq(eng.GetPlayer(ayse.Id)!.Balance, beforeFine - 75, "Kodes bedeli 75 düşer");
+          Check(!eng.GetPlayer(ayse.Id)!.IsInKodes, "Kodes'ten çıktı");
           Check(eng.UndoLast().Success, "Kodes bedeli geri alma");
           Check(eng.SetKodes(ayse.Id, false).Success, "Kodes işareti kaldır");
 
           Check(eng.AssignProperty(1, mert.Id, chargePrice: true).Success, "Kızılay bedeliyle Mert'e");
-          Eq(mert.Balance, 2000 - 120, "özel tapu bedeli 120 düşer");
+          Eq(eng.GetPlayer(mert.Id)!.Balance, 2000 - 120, "özel tapu bedeli 120 düşer");
           Eq(eng.CalculateRent(1, 0).Amount, 10, "özel boş kira 10");
           Check(eng.AssignProperty(3, mert.Id).Success, "Ulus Mert'e");
           Eq(eng.CalculateRent(1, 0).Amount, 24, "özel tam set kirası 24");
@@ -192,9 +200,9 @@ jobs:
 
           var aidat = eng.GetCardSet(CardType.Nasip).First(c => c.Id == 15);
           Eq(eng.PreviewCard(aidat, ayse.Id).Amount, -40, "özel PayMoney önizleme -40");
-          int beforeAidat = ayse.Balance;
+          int beforeAidat = eng.GetPlayer(ayse.Id)!.Balance;
           Check(eng.ApplyCard(aidat, ayse.Id).Success, "özel PayMoney uygulanır");
-          Eq(ayse.Balance, beforeAidat - 40, "özel PayMoney -40 işlendi");
+          Eq(eng.GetPlayer(ayse.Id)!.Balance, beforeAidat - 40, "özel PayMoney -40 işlendi");
           var repair = eng.GetCardSet(CardType.Nasip).First(c => c.Id == 14);
           Eq(eng.PreviewCard(repair, mert.Id).Amount, -105, "özel ev/konak kartı 3×35");
           var eachPay = eng.GetCardSet(CardType.Nasip).First(c => c.Id == 16);
@@ -276,8 +284,12 @@ jobs:
           bad.Properties[1].ColorHex = "red";
           bad.Properties[1].Type = PropertyType.KamuHizmetti;
           bad.Properties[1].Color = PropertyColor.Yesil;
-          bad.Properties[1].Id = 999;
           bad.Properties.RemoveAt(5);
+          var unknownId = TemplateRules.CreateDefault();
+          unknownId.Properties[1].Id = 999;
+          unknownId.Properties[1].Price = 777;
+          Eq(TemplateRules.Normalize(unknownId).Properties.First(p => p.Id == 1).Price,
+              GameData.BoardProperties[1].Price, "bilinmeyen kare kimliği yok sayılıp varsayılan dolar");
           bad.NasipCards[0].ActionType = CardActionType.PayMoney;
           bad.NasipCards[0].TargetPosition = 99;
           bad.NasipCards[0].MoneyAmount = -10;
