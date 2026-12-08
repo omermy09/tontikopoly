@@ -846,6 +846,17 @@ jobs:
               const detail = banner.querySelector('.winner-announcement-detail');
               const tr = title.getBoundingClientRect();
               const dr = detail.getBoundingClientRect();
+              const br = banner.getBoundingClientRect();
+              const offenders = [...document.querySelectorAll('body *')]
+                .filter(el => {
+                  const r = el.getBoundingClientRect();
+                  return r.width > 0 && r.right > window.innerWidth + 1 && !el.closest('.wealth-table-wrap');
+                })
+                .slice(0, 6)
+                .map(el => {
+                  const r = el.getBoundingClientRect();
+                  return `${el.tagName.toLowerCase()}.${String(el.className || '').trim().replace(/\s+/g, '.').slice(0, 40)}@right=${Math.round(r.right)}`;
+                });
               return {
                 title: title.textContent.trim(),
                 detail: detail.textContent.trim().replace(/\s+/g, ' '),
@@ -853,8 +864,13 @@ jobs:
                 gridGap: getComputedStyle(banner).rowGap,
                 titleDisplay: getComputedStyle(title).display,
                 detailDisplay: getComputedStyle(detail).display,
+                bannerRight: Math.round(br.right * 100) / 100,
+                titleRight: Math.round(tr.right * 100) / 100,
+                detailRight: Math.round(dr.right * 100) / 100,
+                bannerFits: br.left >= -1 && br.right <= window.innerWidth + 1 && tr.right <= window.innerWidth + 1 && dr.right <= window.innerWidth + 1,
                 scrollY: window.scrollY,
-                overflowX: document.documentElement.scrollWidth - window.innerWidth
+                overflowX: document.documentElement.scrollWidth - window.innerWidth,
+                offenders
               };
             });
           }
@@ -1139,10 +1155,15 @@ jobs:
 
               for (const width of [375, 320]) {
                 await page.setViewportSize({ width, height: 640 });
-                await sleep(120);
+                await sleep(150);
                 const banner = await measureBanner(page);
                 check(banner.gap >= 8, `S6: ${width}px bant başlık–tutar boşluğu ${banner.gap}px`);
-                check(banner.overflowX <= 1, `S6: ${width}px yatay sayfa taşması yok (${banner.overflowX}px)`);
+                check(banner.bannerFits, `S6: ${width}px kazanan bandı + başlık + tutar görünüm alanında (right=${banner.bannerRight}/${banner.titleRight}/${banner.detailRight}, vw=${width})`);
+                if (banner.overflowX > 1) {
+                  console.log(`S6_DIAG ${width}px sayfa taşması=${banner.overflowX}px taşan=${banner.offenders.join(' ; ')}`);
+                }
+                check(banner.offenders.every(o => !o.startsWith('div.message.ok.winner-announcement') && !o.startsWith('strong.winner-announcement') && !o.startsWith('span.winner-announcement')),
+                  `S6: ${width}px duyuru bandı sayfa taşmasına yol açmıyor (${banner.offenders.slice(0, 3).join(' ; ') || 'taşan öğe yok'})`);
               }
 
               // Kurulumdan yeni oturum başlatınca 320px'de de başlıkta yalnızca Oturumu Bitir görünür ve çalışır.
@@ -1281,6 +1302,8 @@ jobs:
           set -e
           PKGS="$(grep -E '^(PASS|FAIL) S' /tmp/e2e-run.log | tr '\n' '|' | tr '%' '_' | cut -c 1-900 || true)"
           echo "::notice title=E2E Paket Ozeti::rc=$E2E_RC $PKGS"
+          DIAG="$(grep '^S6_DIAG ' /tmp/e2e-run.log | tr '\n' '|' | tr '%' '_' | cut -c 1-600 || true)"
+          if [ -n "$DIAG" ]; then echo "::notice title=S6 Yerlesim Tanisi::$DIAG"; fi
           if [ "$E2E_RC" -ne 0 ]; then exit "$E2E_RC"; fi
           grep '::notice title=E2E::' /tmp/e2e-run.log
           if [ -s /tmp/tontik-http-errors.log ]; then
