@@ -196,9 +196,12 @@ public static partial class TemplateRules
 
     public static string CleanText(string? value, string fallback, int maxLength)
     {
+        // Fallback de sınıra uygun kesilir ki Normalize her zaman idempotent kalsın:
+        // Normalize(Normalize(x)) == Normalize(x).
+        string safeFallback = fallback.Length <= maxLength ? fallback : fallback[..maxLength];
         string text = (value ?? "").Trim();
         if (text.Length == 0)
-            return fallback;
+            return safeFallback;
         return text.Length <= maxLength ? text : text[..maxLength];
     }
 
@@ -222,10 +225,12 @@ public static partial class TemplateRules
         RailroadRent2 = ClampAmount(custom?.RailroadRent2 ?? def.RailroadRent2, GameData.MaxRentAmount),
         RailroadRent3 = ClampAmount(custom?.RailroadRent3 ?? def.RailroadRent3, GameData.MaxRentAmount),
         RailroadRent4 = ClampAmount(custom?.RailroadRent4 ?? def.RailroadRent4, GameData.MaxRentAmount),
-        UtilityMultiplier1 = Math.Clamp(custom?.UtilityMultiplier1 ?? def.UtilityMultiplier1,
-            GameData.MinUtilityMultiplier, GameData.MaxUtilityMultiplier),
-        UtilityMultiplier2 = Math.Clamp(custom?.UtilityMultiplier2 ?? def.UtilityMultiplier2,
-            GameData.MinUtilityMultiplier, GameData.MaxUtilityMultiplier)
+        UtilityMultiplier1 = def.Type == PropertyType.KamuHizmetti
+            ? Math.Clamp(custom?.UtilityMultiplier1 ?? def.UtilityMultiplier1, GameData.MinUtilityMultiplier, GameData.MaxUtilityMultiplier)
+            : def.UtilityMultiplier1,
+        UtilityMultiplier2 = def.Type == PropertyType.KamuHizmetti
+            ? Math.Clamp(custom?.UtilityMultiplier2 ?? def.UtilityMultiplier2, GameData.MinUtilityMultiplier, GameData.MaxUtilityMultiplier)
+            : def.UtilityMultiplier2
     };
 
     private static List<Card> NormalizeCards(Card[] defaults, IEnumerable<Card>? custom, int passStartBonus)

@@ -772,7 +772,8 @@ namespace TontikMonopoly.Core.Data
         public const string DefaultBoardName = "Tontikopoly";
         public const string TemplateArchiveType = "TontikopolySablon";
         public const int MaxBoardNameLength = 40;
-        public const int MaxSquareNameLength = 48;
+        // Varsayılan en uzun kare adı 51 karakterdir ("Şehit Savcı Mehmet Selim Kiraz İmam Hatip Ortaokulu").
+        public const int MaxSquareNameLength = 64;
         public const int MaxCardTitleLength = 80;
         public const int MaxCardTextLength = 400;
 

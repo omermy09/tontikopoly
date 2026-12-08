@@ -52,15 +52,10 @@ jobs:
           Eq(def.Properties.Count, 40, "varsayılan 40 kare");
           Eq(def.NasipCards.Count, 16, "varsayılan 16 Nasip");
           Eq(def.KamuFonuCards.Count, 16, "varsayılan 16 Kamu Fonu");
-          if (TemplateRules.IsCustomized(def))
-          {
-              var lt = GameSerializer.ToJson(TemplateRules.Normalize(def)).Split('\n');
-              var ld = GameSerializer.ToJson(TemplateRules.CreateDefault()).Split('\n');
-              for (int i = 0; i < Math.Min(lt.Length, ld.Length); i++)
-                  if (lt[i] != ld[i]) { Console.WriteLine($"::error::DIAG satır {i}: t={lt[i].Trim()} | d={ld[i].Trim()}"); break; }
-              Console.WriteLine($"::error::DIAG uzunluk t={lt.Length} d={ld.Length}");
-          }
           Check(!TemplateRules.IsCustomized(def), "varsayılan şablon özel sayılmaz");
+          Check(Enumerable.Range(0, 40).All(i => def.Properties[i].Name == GameData.BoardProperties[i].Name),
+              "40 varsayılan kare adı kırpılmadan korunur");
+          Eq(GameSerializer.ToJson(TemplateRules.Normalize(def)), GameSerializer.ToJson(def), "Normalize varsayılanda idempotent");
           Eq(def.Type, GameData.TemplateArchiveType, "şablon arşiv türü");
 
           var reg = new GameEngine(new Random(7));
@@ -311,6 +306,8 @@ jobs:
           Eq(clean.NasipCards[0].TargetPosition, 0, "kart hedefi korunur");
           Eq(clean.NasipCards[0].MoneyAmount, 0, "negatif kart tutarı 0");
           Eq(clean.NasipCards.Count, 16, "kart sayısı 16");
+          Eq(GameSerializer.ToJson(TemplateRules.Normalize(clean)), GameSerializer.ToJson(clean), "Normalize bozuk girdide idempotent");
+          Eq(GameSerializer.ToJson(TemplateRules.Normalize(TemplateRules.Normalize(t))), GameSerializer.ToJson(TemplateRules.Normalize(t)), "Normalize özel şablonda idempotent");
 
           var corruptState = GameSerializer.Clone(migrated.State);
           corruptState.Properties[0].Id = 500;
