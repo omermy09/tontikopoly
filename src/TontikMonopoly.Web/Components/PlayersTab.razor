@@ -148,7 +148,7 @@
             <div class="action-grid two-col">
                 @if (player.IsInKodes)
                 {
-                    <button class="btn primary" type="button" disabled="@Locked" @onclick="() => PayKodes(player.Id)">50 TL Öde</button>
+                    <button class="btn primary" type="button" disabled="@Locked" @onclick="() => PayKodes(player.Id)">@Engine.KodesFine TL Öde</button>
                     <button class="btn ghost" type="button" disabled="@Locked" @onclick="() => SetKodes(player.Id, false)">Kodes'ten Çıkar</button>
                 }
                 else
@@ -198,14 +198,14 @@
     private string PassStartLabel(Player player)
     {
         if (!IsBanker(player))
-            return $"Başlangıçtan Geçti (+{GameData.PassStartBonus} TL)";
+            return $"Başlangıçtan Geçti (+{Engine.PassStartBonus} TL)";
 
         bool endsRound = Engine.IsFinalRound || State.IsOvertime ||
             (Engine.Rules.HasWealthTarget && Engine.GetStandings().Any(w => w.NetWealth >= State.TargetWealth));
 
         return endsRound
-            ? $"Başlangıç Geçişi +{GameData.PassStartBonus} TL · Turu Bitir"
-            : $"Başlangıç Geçişi +{GameData.PassStartBonus} TL · Turu İlerlet";
+            ? $"Başlangıç Geçişi +{Engine.PassStartBonus} TL · Turu Bitir"
+            : $"Başlangıç Geçişi +{Engine.PassStartBonus} TL · Turu İlerlet";
     }
 
     protected override void OnInitialized()

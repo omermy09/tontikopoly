@@ -10,6 +10,17 @@ public class GameState
     public List<Card> KamuFonuDeck { get; set; } = new();
     public List<GameLogEntry> GameLog { get; set; } = new();
 
+    /// <summary>Tahta/şablon adı (varsayılan: Tontikopoly).</summary>
+    public string BoardName { get; set; } = GameData.DefaultBoardName;
+    public GameSettings Settings { get; set; } = new();
+
+    /// <summary>
+    /// Özelleştirilmiş ana kart setleri; deste tükenince yenileme bunlardan yapılır.
+    /// Eski kayıtlarda boş/null olabilir; o zaman GameData varsayılanları kullanılır.
+    /// </summary>
+    public List<Card>? NasipCardSet { get; set; }
+    public List<Card>? KamuFonuCardSet { get; set; }
+
     public GameMode Mode { get; set; } = GameMode.Klasik;
     public int CurrentRound { get; set; } = 1;
     public int TargetRounds { get; set; } = GameData.YildirimDefaultRounds;
@@ -27,5 +38,5 @@ public class GameState
     public bool IsSessionStarted { get; set; }
     public DateTime StartedAt { get; set; } = DateTime.Now;
     public DateTime LastSaved { get; set; } = DateTime.Now;
-    public string Version { get; set; } = "3.1";
+    public string Version { get; set; } = "3.2";
 }

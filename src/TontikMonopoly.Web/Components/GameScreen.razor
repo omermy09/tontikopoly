@@ -5,7 +5,7 @@
 @inject ArchiveExporter Exporter
 
 <header class="game-header">
-    <div class="brand">Tontikopoly <span>Dijital Bankacı</span></div>
+    <div class="brand">Tontikopoly <span>@(State.BoardName == GameData.DefaultBoardName ? "Dijital Bankacı" : State.BoardName)</span></div>
     <div class="header-actions">
         <button class="btn ghost" type="button" @onclick="ExportAsync">Dışa Aktar</button>
         <label class="btn ghost file-btn">
@@ -256,7 +256,7 @@ else if (_showEnd)
 
     private string ModeInfoText => Engine.Rules.HasWealthTarget
         ? $"Net servet = nakit + mülk (%{Engine.Rules.PropertyValuePercent}) + ev/konak (%{Engine.Rules.StructureWealthPercent}) − ipotek kaldırma. Tur, {BankerName} Başlangıçtan geçince ilerler."
-        : $"Tur, {BankerName} Başlangıçtan geçtiğinde (+200 TL) birer birer ilerler.";
+        : $"Tur, {BankerName} Başlangıçtan geçtiğinde (+{Engine.PassStartBonus} TL) birer birer ilerler.";
 
     protected override void OnInitialized()
     {
@@ -401,17 +401,17 @@ else if (_showEnd)
             string json = await reader.ReadToEndAsync();
 
             var archive = GameSerializer.FromJson<TontikArchive>(json);
-            if (archive is null || archive.State.Properties.Count != GameData.BoardSize)
+            if (archive?.State?.Properties?.Count != GameData.BoardSize)
             {
                 var state = GameSerializer.FromJson<GameState>(json);
-                if (state is not null && state.Properties.Count == GameData.BoardSize)
+                if (state?.Properties?.Count == GameData.BoardSize)
                     archive = new TontikArchive { State = state };
             }
 
-            if (archive is null || archive.State.Properties.Count != GameData.BoardSize)
+            if (archive?.State?.Properties?.Count != GameData.BoardSize)
             {
                 var memory = GameSerializer.FromJson<SessionMemory>(json);
-                if (memory is not null && memory.State.Properties.Count == GameData.BoardSize)
+                if (memory?.State?.Properties?.Count == GameData.BoardSize)
                 {
                     archive = new TontikArchive
                     {
@@ -421,7 +421,7 @@ else if (_showEnd)
                 }
             }
 
-            if (archive is null || archive.State.Properties.Count != GameData.BoardSize)
+            if (archive?.State?.Properties?.Count != GameData.BoardSize)
             {
                 SetError("Geçerli bir Tontikopoly kaydı değil.");
                 return;

@@ -1,0 +1,111 @@
+@using TontikMonopoly.Core.Models
+
+<div class="tpl-fields">
+    <div class="form-grid">
+        @if (IncludeTitle)
+        {
+            <label class="field wide">
+                <span>Kart başlığı</span>
+                <input class="text-input" maxlength="@GameData.MaxCardTitleLength" @bind="Card.Title" />
+            </label>
+        }
+
+        <label class="field wide">
+            <span>Kart metni (masada okunur)</span>
+            <textarea class="text-input tpl-textarea" rows="3" maxlength="@GameData.MaxCardTextLength"
+                      @bind="Card.Description"></textarea>
+        </label>
+
+        @switch (Card.ActionType)
+        {
+            case CardActionType.GoToStart:
+            case CardActionType.ReceiveMoney:
+            case CardActionType.PayMoney:
+                <label class="field">
+                    <span>Tutar (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxCardAmount" @bind="Card.MoneyAmount" />
+                </label>
+                break;
+
+            case CardActionType.PayEachPlayer:
+                <label class="field">
+                    <span>Diğer her oyuncuya ödenecek (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxCardAmount" @bind="Card.MoneyAmount" />
+                </label>
+                break;
+
+            case CardActionType.ReceiveFromEach:
+                <label class="field">
+                    <span>Diğer her oyuncudan alınacak (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxCardAmount" @bind="Card.MoneyAmount" />
+                </label>
+                break;
+
+            case CardActionType.PayPerHouse:
+                <label class="field">
+                    <span>Ev başına ödeme (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxCardAmount" @bind="Card.HouseCost" />
+                </label>
+                <label class="field">
+                    <span>Konak başına ödeme (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxCardAmount" @bind="Card.HotelCost" />
+                </label>
+                break;
+        }
+    </div>
+
+    <p class="hint"><strong>Kural:</strong> @ActionNote</p>
+
+    @if (TargetProperty is not null && Card.ActionType == CardActionType.GoToProperty)
+    {
+        <p class="hint">
+            Hedef kare: <strong>@(TargetProperty.Id + 1). kare · @TargetProperty.Name</strong>.
+            Kare adını değiştirdiysen kart metnini de güncel adla yazabilirsin.
+        </p>
+    }
+
+    <div class="inline-actions">
+        @if (Card.ActionType == CardActionType.GoToStart && Card.MoneyAmount != PassStartBonus)
+        {
+            <button class="btn ghost small-btn" type="button" @onclick="() => Card.MoneyAmount = PassStartBonus">
+                Geçiş bonusuyla eşitle (+@PassStartBonus.ToString("N0") TL)
+            </button>
+        }
+        @if (TemplateRules.CardDiffersFromDefault(Card))
+        {
+            <button class="btn ghost danger small-btn" type="button" @onclick="OnReset">Bu kartı varsayılana döndür</button>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Card Card { get; set; } = default!;
+    [Parameter] public IReadOnlyList<Property> Properties { get; set; } = Array.Empty<Property>();
+    [Parameter] public int PassStartBonus { get; set; } = GameData.PassStartBonus;
+    [Parameter] public bool IncludeTitle { get; set; } = true;
+    [Parameter] public EventCallback OnReset { get; set; }
+
+    private Property? TargetProperty =>
+        Card.TargetPosition is int pos ? Properties.FirstOrDefault(p => p.Id == pos) : null;
+
+    private string ActionNote => Card.ActionType switch
+    {
+        CardActionType.GoToStart =>
+            $"1. kareye (Başlangıç) gider, Kamu Fonu'ndan +{Card.MoneyAmount:N0} TL alır. Tutar {GameData.PassStartBonus} TL'de bırakılırsa kaydederken geçiş bonusuyla otomatik eşitlenir.",
+        CardActionType.GoToProperty => "Yalnızca piyon hareketi; hedef kare numarası sabittir.",
+        CardActionType.GoToNearestUgrakNoktasi =>
+            "En yakın Uğrak Noktası'na gider; sahipliyse normal kiranın %150'si (yukarı yuvarlanır) Emlak sekmesinden tahsil edilir.",
+        CardActionType.GoToNearestKamuHizmeti =>
+            $"En yakın Kamu Hizmeti'ne gider; sahipliyse yeniden zar atılır ve toplamın {GameData.UtilityCardRentMultiplier} katı ödenir.",
+        CardActionType.ReceiveMoney => $"Uygulandığında Kamu Fonu'ndan +{Card.MoneyAmount:N0} TL verir.",
+        CardActionType.PayMoney => $"Uygulandığında Kamu Fonu'na {Card.MoneyAmount:N0} TL ödetir.",
+        CardActionType.PayPerHouse =>
+            $"Uygulandığında oyuncunun ev ve konak sayısına göre (ev × {Card.HouseCost:N0} + konak × {Card.HotelCost:N0}) TL ödetir.",
+        CardActionType.PayEachPlayer => $"Uygulandığında diğer her oyuncuya {Card.MoneyAmount:N0} TL ödetir.",
+        CardActionType.ReceiveFromEach => $"Uygulandığında diğer her oyuncudan +{Card.MoneyAmount:N0} TL toplar.",
+        CardActionType.GoToKodes => "Oyuncuyu uygulamada Kodes'te işaretler; piyon 11. kareye gider.",
+        CardActionType.GoBack3Spaces => "Piyon masada 3 kare geri gider; para işlemi yoktur.",
+        CardActionType.KodesExitCard => "Envantere Kodes'ten ücretsiz çıkış kartı ekler (destelerde toplam 2 adet).",
+        _ => Card.Description
+    };
+}

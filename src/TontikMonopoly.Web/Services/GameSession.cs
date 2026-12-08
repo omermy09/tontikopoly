@@ -7,12 +7,14 @@ namespace TontikMonopoly.Web.Services;
 public class GameSession
 {
     private const string StateKey = "state-v3";
+    private const string TemplateKey = "template-v1";
     private readonly IJSRuntime _js;
     private readonly BackupTracker _backup;
     private bool _initialized;
 
     public GameEngine Engine { get; }
     public GameState State => Engine.State;
+    public GameTemplate SavedTemplate { get; private set; } = TemplateRules.CreateDefault();
     public event Action? Changed;
 
     /// <summary>
@@ -97,18 +99,72 @@ public class GameSession
 
         try
         {
-            string? json = await _js.InvokeAsync<string?>("tontik.get", StateKey);
-            if (string.IsNullOrWhiteSpace(json))
-                return;
+            string? templateJson = await _js.InvokeAsync<string?>("tontik.get", TemplateKey);
+            if (!string.IsNullOrWhiteSpace(templateJson))
+                SavedTemplate = TemplateRules.Normalize(GameSerializer.FromJson<GameTemplate>(templateJson));
+        }
+        catch
+        {
+            // Şablon okunamazsa varsayılan şablonla devam edilir.
+        }
 
-            var state = GameSerializer.FromJson(json);
-            if (state != null)
-                Engine.LoadState(state);
+        GameState? loaded = null;
+        try
+        {
+            string? json = await _js.InvokeAsync<string?>("tontik.get", StateKey);
+            if (!string.IsNullOrWhiteSpace(json))
+                loaded = GameSerializer.FromJson(json);
         }
         catch
         {
             // IndexedDB kullanılamıyorsa oturum bellekte devam eder.
         }
+
+        if (loaded is not null)
+        {
+            Engine.LoadState(loaded);
+            if (!State.IsSessionStarted && TemplateRules.IsCustomized(SavedTemplate) && !Engine.IsTemplateCustomized)
+                Engine.ApplyTemplate(SavedTemplate);
+        }
+        else if (TemplateRules.IsCustomized(SavedTemplate))
+        {
+            Engine.ApplyTemplate(SavedTemplate);
+        }
+    }
+
+    /// <summary>
+    /// Şablonu kurulum ekranındaki oturuma uygular ve cihazda varsayılan tahta olarak saklar.
+    /// Oturum sürerken motor reddeder; o durumda cihaz kaydına da dokunulmaz.
+    /// </summary>
+    public async Task<OperationResult> ApplyTemplateAsync(GameTemplate template)
+    {
+        var result = Engine.ApplyTemplate(template);
+        if (!result.Success)
+            return result;
+
+        await SaveTemplateAsync(Engine.CaptureTemplate());
+        return result;
+    }
+
+    public async Task SaveTemplateAsync(GameTemplate template)
+    {
+        SavedTemplate = TemplateRules.Normalize(template);
+        try
+        {
+            await _js.InvokeVoidAsync("tontik.set", TemplateKey, GameSerializer.ToJson(SavedTemplate));
+            ClearStorageError();
+        }
+        catch
+        {
+            ReportStorageFailure("Tahta şablonu");
+        }
+    }
+
+    public Task ExportTemplateAsync(GameTemplate template)
+    {
+        var clean = TemplateRules.Normalize(template);
+        string slug = TemplateRules.FileSlug(clean.Name);
+        return DownloadAsync($"tontikopoly-sablon-{slug}-{DateTime.Now:yyyyMMdd}.json", GameSerializer.ToJson(clean));
     }
 
     public async Task PersistAsync()

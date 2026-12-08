@@ -57,7 +57,7 @@
                 <span class="field-label">Hedef net servet (TL)</span>
                 <div class="mode-config-row">
                     <div class="preset-row">
-                        @foreach (int target in GameData.MirasTargetPresets)
+                        @foreach (int target in MirasPresets)
                         {
                             int value = target;
                             <button class="btn ghost small-btn @(_targetWealth == value ? "preset-active" : "")" type="button"
@@ -65,7 +65,7 @@
                         }
                     </div>
                     <label class="inline-field">
-                        <input class="text-input" type="number" min="@GameData.MirasMinTargetWealth" max="@GameData.MirasMaxTargetWealth" step="100"
+                        <input class="text-input" type="number" min="@Session.Engine.MirasMinTargetWealth" max="@GameData.MirasMaxTargetWealth" step="100"
                                value="@_targetWealth" @onchange="OnCustomWealth" aria-label="Serbest hedef servet" />
                         <span class="muted small">TL</span>
                     </label>
@@ -76,8 +76,51 @@
         <p class="hint">@GameModeLabels.Description(_mode)</p>
         @if (_mode != GameMode.Klasik)
         {
-            <p class="hint"><strong>Tur takibi:</strong> İlk sıradaki oyuncu bankacıdır; Başlangıçtan her geçişinde +200 TL alırken tur da ilerler.</p>
+            <p class="hint"><strong>Tur takibi:</strong> İlk sıradaki oyuncu bankacıdır; Başlangıçtan her geçişinde +@Session.Engine.PassStartBonus.ToString("N0") TL alırken tur da ilerler.</p>
         }
+    </section>
+
+    <section class="panel setup-panel" aria-label="Tahta şablonu">
+        <div class="panel-head">
+            <h2>Tahta Şablonu</h2>
+            <span class="badge @(_templateCustomized ? "carried-badge" : "")">@(_templateCustomized ? "Özelleştirilmiş" : "Varsayılan")</span>
+        </div>
+
+        <div class="template-summary">
+            <div class="grow">
+                <strong>@Session.State.BoardName</strong>
+                <p class="muted small">
+                    Başlangıç @Session.Engine.StartMoney.ToString("N0") TL · Geçiş +@Session.Engine.PassStartBonus.ToString("N0") TL ·
+                    Kodes çıkışı @Session.Engine.KodesFine.ToString("N0") TL · 40 kare · 16 Nasip + 16 Kamu Fonu
+                </p>
+            </div>
+        </div>
+
+        @if (_templateMessage is not null)
+        {
+            <p class="message @(_templateMessageIsError ? "error" : "ok")" style="margin:0">@_templateMessage</p>
+        }
+
+        <p class="hint">
+            Kendi şehrini, mahalleni veya arkadaş grubunu tahtaya taşı: 40 karenin adını, fiyat ve kiralarını,
+            Nasip ve Kamu Fonu kartlarını düzenle. Kaydettiğin şablon bu cihazda tutulur ve sonraki oturumlarda da açılır;
+            başlamış oyunlar kendi tahta kopyasını korur.
+        </p>
+
+        <div class="inline-actions">
+            <button class="btn primary" type="button" @onclick="() => { _templateMessage = null; _showTemplateEditor = true; }">
+                Tahtayı Özelleştir
+            </button>
+            <label class="btn ghost file-btn">
+                Şablon Yükle
+                <InputFile accept=".json,application/json" OnChange="ImportTemplateAsync" />
+            </label>
+            <button class="btn ghost" type="button" @onclick="ExportActiveTemplateAsync">Şablonu İndir</button>
+            @if (_templateCustomized)
+            {
+                <button class="btn ghost danger" type="button" @onclick="ResetTemplateAsync">Varsayılana Dön</button>
+            }
+        </div>
     </section>
 
     <section class="panel setup-panel">
@@ -169,6 +212,11 @@
     <button class="btn primary big start-btn" type="button" disabled="@(Players.Count < GameData.MinPlayers)" @onclick="StartSession">
         Oturumu Başlat@( _mode == GameMode.Klasik ? "" : $" · {GameModeLabels.Of(_mode)}" )
     </button>
+
+    @if (_showTemplateEditor)
+    {
+        <TemplateEditor OnClose="() => _showTemplateEditor = false" OnApplied="OnTemplateApplied" />
+    }
 </section>
 
 @code {
@@ -177,9 +225,25 @@
     private GameMode _mode = GameMode.Klasik;
     private int _targetRounds = GameData.YildirimDefaultRounds;
     private int _targetWealth = GameData.MirasDefaultTargetWealth;
+    private bool _showTemplateEditor;
+    private bool _templateCustomized;
+    private string? _templateMessage;
+    private bool _templateMessageIsError;
 
     private List<Player> Players => Session.State.Players;
     private bool CanAdd => !string.IsNullOrWhiteSpace(_name) && Players.Count < GameData.MaxPlayers;
+
+    private IEnumerable<int> MirasPresets
+    {
+        get
+        {
+            int min = Session.Engine.MirasMinTargetWealth;
+            var valid = GameData.MirasTargetPresets.Where(t => t >= min).ToList();
+            if (valid.Count == 0)
+                valid.Add(Math.Clamp(Session.Engine.StartMoney * 2, min, GameData.MirasMaxTargetWealth));
+            return valid;
+        }
+    }
 
     /// <summary>Fotoğrafı önceki oturumdan gelen oyuncular; pano ve rozetler bunlara göre çizilir.</summary>
     private List<Player> CarriedPlayers => Players.Where(p => Photos.HasCarriedOver(p.Id)).ToList();
@@ -189,10 +253,17 @@
         _mode = Session.State.Mode;
         _targetRounds = Session.State.TargetRounds;
         _targetWealth = Session.State.TargetWealth;
+        _templateCustomized = Session.Engine.IsTemplateCustomized;
         Session.Changed += OnSessionChanged;
     }
 
-    private void OnSessionChanged() => _ = InvokeAsync(StateHasChanged);
+    private void OnSessionChanged() => _ = InvokeAsync(() =>
+    {
+        _templateCustomized = Session.Engine.IsTemplateCustomized;
+        if (_targetWealth < Session.Engine.MirasMinTargetWealth)
+            _targetWealth = Session.State.TargetWealth;
+        StateHasChanged();
+    });
 
     private void ApplyModeOptions()
     {
@@ -294,6 +365,73 @@
             return;
 
         await Photos.ClearAsync();
+    }
+
+    private void OnTemplateApplied(string message)
+    {
+        _templateMessage = message;
+        _templateMessageIsError = false;
+        _targetWealth = Session.State.TargetWealth;
+        _templateCustomized = Session.Engine.IsTemplateCustomized;
+    }
+
+    private Task ExportActiveTemplateAsync() => Session.ExportTemplateAsync(Session.Engine.CaptureTemplate());
+
+    private async Task ResetTemplateAsync()
+    {
+        _templateMessage = null;
+        if (!await Session.ConfirmAsync("Tahta varsayılan Tontikopoly şablonuna dönsün mü? Kurulumdaki oyuncular korunur."))
+            return;
+
+        var result = await Session.ApplyTemplateAsync(TemplateRules.CreateDefault());
+        OnTemplateApplied(result.Message);
+        _templateMessageIsError = !result.Success;
+    }
+
+    private async Task ImportTemplateAsync(InputFileChangeEventArgs e)
+    {
+        _templateMessage = null;
+        const int maxSize = 16 * 1024 * 1024;
+        if (e.File.Size > maxSize)
+        {
+            SetTemplateError("Dosya 16 MB'tan büyük.");
+            return;
+        }
+
+        try
+        {
+            await using var stream = e.File.OpenReadStream(maxSize);
+            using var reader = new StreamReader(stream);
+            string json = await reader.ReadToEndAsync();
+
+            if (!TemplateRules.TryParseImport(json, out var imported, out string error))
+            {
+                SetTemplateError(error);
+                return;
+            }
+
+            int squares = imported.Properties.Count(TemplateRules.PropertyDiffersFromDefault);
+            int cards = imported.NasipCards.Concat(imported.KamuFonuCards).Count(TemplateRules.CardDiffersFromDefault);
+            bool confirmed = await Session.ConfirmAsync(
+                $"'{imported.Name}' şablonu uygulansın mı? ({squares} özel kare, {cards} özel kart; başlangıç {imported.Settings.StartMoney:N0} TL). " +
+                "Kurulumdaki oyuncular korunur, bakiyeler yeni başlangıç parasına eşitlenir.");
+            if (!confirmed)
+                return;
+
+            var result = await Session.ApplyTemplateAsync(imported);
+            OnTemplateApplied(result.Message);
+            _templateMessageIsError = !result.Success;
+        }
+        catch
+        {
+            SetTemplateError("Dosya okunamadı.");
+        }
+    }
+
+    private void SetTemplateError(string message)
+    {
+        _templateMessage = message;
+        _templateMessageIsError = true;
     }
 
     private void StartSession()

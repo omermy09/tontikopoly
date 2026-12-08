@@ -28,7 +28,7 @@ jobs:
       - name: Yayınla
         run: dotnet publish src/TontikMonopoly.Web/TontikMonopoly.Web.csproj -c Release -o publish
 
-      - name: CSS önbellek kırıcı (içerik parmak izi)
+      - name: Pages taban yolu + CSS önbellek kırıcı (içerik parmak izi)
         run: |
           python3 - <<'PY'
           import hashlib, pathlib
@@ -37,10 +37,16 @@ jobs:
           digest = hashlib.sha256(css.read_bytes()).hexdigest()[:12]
           index = root / 'index.html'
           html = index.read_text(encoding='utf-8')
+          # Statik <base> ilk bayttan /tontikopoly/ olsun: tarayıcı ön-yükleyicisi satır içi
+          # betik çalışmadan köke (/css, /_framework) tahmini 404 isteği atmasın.
+          # index.html'deki çalışma-zamanı betiği yerelde/diğer alt yollarda yine devrededir.
+          old_base = '<base href="/" />'
+          assert old_base in html, 'base etiketi bulunamadı'
+          html = html.replace(old_base, '<base href="/tontikopoly/" />', 1)
           old = 'href="css/app.css"'
           assert old in html, 'app.css bağlantısı bulunamadı'
           index.write_text(html.replace(old, f'href="css/app.css?v={digest}"', 1), encoding='utf-8')
-          print(f'app.css?v={digest}')
+          print(f'base=/tontikopoly/ app.css?v={digest}')
           PY
 
       - name: Bilinmeyen yollar için SPA yedeği

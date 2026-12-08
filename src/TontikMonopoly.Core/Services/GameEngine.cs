@@ -38,6 +38,21 @@ public class GameEngine
 
     public ModeRuleSet Rules => ModeRules.For(State.Mode);
 
+    public int StartMoney => State.Settings.StartMoney;
+    public int PassStartBonus => State.Settings.PassStartBonus;
+    public int KodesFine => State.Settings.KodesFine;
+    public int MirasMinTargetWealth => Math.Max(GameData.MirasMinTargetWealth, StartMoney + 100);
+    public bool IsTemplateCustomized => TemplateRules.IsCustomized(CaptureTemplate());
+
+    /// <summary>Ana kart seti: özelleştirilmişse oturumdaki set, değilse GameData varsayılanı.</summary>
+    public IReadOnlyList<Card> GetCardSet(CardType type) => type switch
+    {
+        CardType.Nasip when State.NasipCardSet is { Count: > 0 } => State.NasipCardSet,
+        CardType.KamuFonu when State.KamuFonuCardSet is { Count: > 0 } => State.KamuFonuCardSet,
+        CardType.Nasip => GameData.NasipCards,
+        _ => GameData.KamuFonuCards
+    };
+
     /// <summary>Tur sonunda bitiş kararı bekleniyor; tasfiye/uzatma veya geri alma dışında işlem kilitlidir.</summary>
     public bool IsFinishPending => State.PendingFinish is not null;
 
@@ -68,21 +83,57 @@ public class GameEngine
         State.NasipDeck ??= new List<Card>();
         State.KamuFonuDeck ??= new List<Card>();
         State.GameLog ??= new List<GameLogEntry>();
+        State.Settings ??= new GameSettings();
+        State.Settings.Normalize();
+        State.BoardName = TemplateRules.CleanText(State.BoardName, GameData.DefaultBoardName, GameData.MaxBoardNameLength);
 
         if (State.Properties.Count != GameData.BoardSize)
+        {
             State.Properties = GameData.BoardProperties.Select(CloneProperty).ToList();
+        }
+        else
+        {
+            // Özel ad/fiyat/kira değerlerini koru; yalnızca bozuk alanları ve yapısal kimlikleri onar.
+            var sanitized = TemplateRules.Normalize(new GameTemplate
+            {
+                Name = State.BoardName,
+                Settings = State.Settings,
+                Properties = State.Properties
+            }).Properties.ToDictionary(p => p.Id);
+            var runtimeById = State.Properties.GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.Last());
+
+            State.Properties = GameData.BoardProperties.Select(def =>
+            {
+                var clean = sanitized[def.Id];
+                if (runtimeById.TryGetValue(def.Id, out var runtime))
+                {
+                    clean.OwnerId = runtime.OwnerId;
+                    clean.Houses = Math.Clamp(runtime.Houses, 0, GameData.MaxBuildingLevel);
+                    clean.IsMortgaged = runtime.IsMortgaged;
+                }
+                return clean;
+            }).ToList();
+        }
+
+        if (State.NasipCardSet is { Count: > 0 })
+            State.NasipCardSet = TemplateRules.Normalize(new GameTemplate { NasipCards = State.NasipCardSet }).NasipCards;
+        if (State.KamuFonuCardSet is { Count: > 0 })
+            State.KamuFonuCardSet = TemplateRules.Normalize(new GameTemplate { KamuFonuCards = State.KamuFonuCardSet }).KamuFonuCards;
+
+        State.NasipDeck = SyncDeckWithSet(State.NasipDeck, GetCardSet(CardType.Nasip));
+        State.KamuFonuDeck = SyncDeckWithSet(State.KamuFonuDeck, GetCardSet(CardType.KamuFonu));
 
         if (State.NasipDeck.Count == 0)
-            State.NasipDeck = CreateShuffledDeck(GameData.NasipCards);
+            State.NasipDeck = CreateShuffledDeck(GetCardSet(CardType.Nasip));
         if (State.KamuFonuDeck.Count == 0)
-            State.KamuFonuDeck = CreateShuffledDeck(GameData.KamuFonuCards);
+            State.KamuFonuDeck = CreateShuffledDeck(GetCardSet(CardType.KamuFonu));
 
         if (State.CurrentRound < 1)
             State.CurrentRound = 1;
         if (State.TargetRounds < GameData.YildirimMinRounds)
             State.TargetRounds = GameData.YildirimDefaultRounds;
-        if (State.TargetWealth < GameData.MirasMinTargetWealth)
-            State.TargetWealth = GameData.MirasDefaultTargetWealth;
+        if (State.TargetWealth < MirasMinTargetWealth || State.TargetWealth > GameData.MirasMaxTargetWealth)
+            State.TargetWealth = Math.Clamp(GameData.MirasDefaultTargetWealth, MirasMinTargetWealth, GameData.MirasMaxTargetWealth);
 
         RebuildOwnedProperties();
         RecalculateLogCounter();
@@ -100,7 +151,7 @@ public class GameEngine
 
         State.Mode = mode;
         State.TargetRounds = Math.Clamp(targetRounds, GameData.YildirimMinRounds, GameData.YildirimMaxRounds);
-        State.TargetWealth = Math.Clamp(targetWealth, GameData.MirasMinTargetWealth, GameData.MirasMaxTargetWealth);
+        State.TargetWealth = Math.Clamp(targetWealth, MirasMinTargetWealth, GameData.MirasMaxTargetWealth);
         NotifyStateChanged();
         return OperationResult.Ok();
     }
@@ -114,12 +165,12 @@ public class GameEngine
         {
             Id = State.Players.Count == 0 ? 1 : State.Players.Max(p => p.Id) + 1,
             Name = name.Trim(),
-            Balance = GameData.StartMoney
+            Balance = StartMoney
         };
 
         State.Players.Add(player);
         AddLog(GameActionType.PlayerAdded, player.Id,
-            $"Oyuncu '{player.Name}' eklendi. Başlangıç bakiyesi: {GameData.StartMoney} TL", -1, GameData.StartMoney);
+            $"Oyuncu '{player.Name}' eklendi. Başlangıç bakiyesi: {StartMoney} TL", -1, StartMoney);
         NotifyStateChanged();
         return player;
     }
@@ -176,13 +227,16 @@ public class GameEngine
                 : Rules.Name;
 
         AddLog(GameActionType.SessionStart, -1,
-            $"Oturum başladı. Mod: {modeNote}. {State.Players.Count} oyuncu, başlangıç bakiyesi {GameData.StartMoney} TL.");
+            $"Oturum başladı. Tahta: {State.BoardName}. Mod: {modeNote}. {State.Players.Count} oyuncu, başlangıç bakiyesi {StartMoney} TL.");
         NotifyStateChanged();
         return true;
     }
 
     public void PrepareNewSession()
     {
+        // Özelleştirilmiş tahta şablonu yeni oturumda da korunur (yalnızca oyun içi durum sıfırlanır).
+        var template = CaptureTemplate();
+        ApplyTemplateCore(template);
         ResetRuntimeState();
         State.IsSessionStarted = false;
         NotifyStateChanged();
@@ -192,7 +246,7 @@ public class GameEngine
     {
         foreach (var player in State.Players)
         {
-            player.Balance = GameData.StartMoney;
+            player.Balance = StartMoney;
             player.IsInKodes = false;
             player.KodesExitCardCount = 0;
             player.IsBankrupt = false;
@@ -206,8 +260,8 @@ public class GameEngine
             property.IsMortgaged = false;
         }
 
-        State.NasipDeck = CreateShuffledDeck(GameData.NasipCards);
-        State.KamuFonuDeck = CreateShuffledDeck(GameData.KamuFonuCards);
+        State.NasipDeck = CreateShuffledDeck(GetCardSet(CardType.Nasip));
+        State.KamuFonuDeck = CreateShuffledDeck(GetCardSet(CardType.KamuFonu));
         State.GameLog.Clear();
         State.CurrentRound = 1;
         State.IsOvertime = false;
@@ -261,6 +315,52 @@ public class GameEngine
 
     #endregion
 
+    #region Tahta Şablonu
+
+    public GameTemplate CaptureTemplate() => TemplateRules.FromState(State);
+
+    /// <summary>
+    /// Kurulum ekranında tahta şablonunu uygular. Oturum sürerken kilitlidir ki oyun ortasında
+    /// tapu/kira değerleri değişmesin. Kurulumdaki oyuncuların bakiyesi yeni başlangıç parasına eşitlenir.
+    /// </summary>
+    public OperationResult ApplyTemplate(GameTemplate template)
+    {
+        if (State.IsSessionStarted)
+            return OperationResult.Fail("Oturum sürerken tahta şablonu değiştirilemez; önce yeni oturuma dönün.");
+
+        var normalized = TemplateRules.Normalize(template);
+        ApplyTemplateCore(normalized);
+        _undoStack.Clear();
+
+        AddLog(GameActionType.TemplateChanged, -1,
+            $"Tahta şablonu uygulandı: {State.BoardName} (başlangıç {StartMoney} TL, geçiş +{PassStartBonus} TL, Kodes çıkışı {KodesFine} TL).");
+        NotifyStateChanged();
+        return OperationResult.Ok($"{State.BoardName} şablonu uygulandı.");
+    }
+
+    public OperationResult ResetTemplateToDefault() => ApplyTemplate(TemplateRules.CreateDefault());
+
+    private void ApplyTemplateCore(GameTemplate normalized)
+    {
+        State.BoardName = normalized.Name;
+        State.Settings = normalized.Settings;
+        State.Properties = normalized.Properties.Select(CloneProperty).ToList();
+        State.NasipCardSet = normalized.NasipCards.Select(CloneCard).ToList();
+        State.KamuFonuCardSet = normalized.KamuFonuCards.Select(CloneCard).ToList();
+        State.NasipDeck = CreateShuffledDeck(State.NasipCardSet);
+        State.KamuFonuDeck = CreateShuffledDeck(State.KamuFonuCardSet);
+
+        State.TargetWealth = Math.Clamp(State.TargetWealth, MirasMinTargetWealth, GameData.MirasMaxTargetWealth);
+
+        foreach (var player in State.Players)
+        {
+            player.Balance = StartMoney;
+            player.OwnedPropertyIds.Clear();
+        }
+    }
+
+    #endregion
+
     #region Oyun Modu ve Tur
 
     public WealthBreakdown GetWealth(int playerId)
@@ -283,7 +383,7 @@ public class GameEngine
         WealthCalculator.PercentValue(property.Price, Rules.PropertyValuePercent);
 
     /// <summary>
-    /// Başlangıçtan geçiş (+200 TL). Modlu oyunda bankacının (ilk oyuncunun) geçişi turu
+    /// Başlangıçtan geçiş (tutar şablondaki PassStartBonus'tan; varsayılan +200 TL). Modlu oyunda bankacının (ilk oyuncunun) geçişi turu
     /// ilerletir; son turda Yıldırım'ı, hedef aşıldıysa Miras'ı tasfiye aşamasına taşır.
     /// </summary>
     public OperationResult PassStart(int playerId)
@@ -297,19 +397,19 @@ public class GameEngine
             return OperationResult.Fail(FinishPendingMessage);
 
         bool advancesRound = Rules.TracksRounds && player.Id == BankerPlayerId;
-        string undoText = $"{player.Name}: Başlangıç geçişi +{GameData.PassStartBonus} TL" +
+        string undoText = $"{player.Name}: Başlangıç geçişi +{PassStartBonus} TL" +
             (advancesRound ? " (tur ilerletme)" : "");
         PushUndo(undoText, advancesRound);
 
-        player.Balance += GameData.PassStartBonus;
+        player.Balance += PassStartBonus;
         string roundNote = advancesRound ? AdvanceRound() : "";
 
         AddLog(GameActionType.PassStart, playerId,
-            $"{player.Name} Başlangıçtan geçti: +{GameData.PassStartBonus} TL.{roundNote}",
-            -1, GameData.PassStartBonus);
+            $"{player.Name} Başlangıçtan geçti: +{PassStartBonus} TL.{roundNote}",
+            -1, PassStartBonus);
 
         NotifyStateChanged();
-        return OperationResult.Ok($"{player.Name} +{GameData.PassStartBonus} TL geçiş aldı.{roundNote}");
+        return OperationResult.Ok($"{player.Name} +{PassStartBonus} TL geçiş aldı.{roundNote}");
     }
 
     public OperationResult ContinueAfterTie()
@@ -508,11 +608,11 @@ public class GameEngine
         if (!player.IsInKodes)
             return OperationResult.Fail("Oyuncu Kodes'te değil.");
 
-        PushUndo($"{player.Name}: Kodes çıkışı {GameData.KodesFine} TL");
-        player.Balance -= GameData.KodesFine;
+        PushUndo($"{player.Name}: Kodes çıkışı {KodesFine} TL");
+        player.Balance -= KodesFine;
         player.IsInKodes = false;
         AddLog(GameActionType.KodesFine, playerId,
-            $"{player.Name} {GameData.KodesFine} TL ödeyerek Kodes'ten çıktı.", -1, -GameData.KodesFine);
+            $"{player.Name} {KodesFine} TL ödeyerek Kodes'ten çıktı.", -1, -KodesFine);
 
         NotifyStateChanged();
         return OperationResult.Ok(BalanceMessage(player));
@@ -934,7 +1034,7 @@ public class GameEngine
             return null;
 
         var deck = type == CardType.Nasip ? State.NasipDeck : State.KamuFonuDeck;
-        var source = type == CardType.Nasip ? GameData.NasipCards : GameData.KamuFonuCards;
+        var source = GetCardSet(type);
 
         if (deck.Count == 0)
             deck.AddRange(CreateShuffledDeck(source));
@@ -1308,11 +1408,32 @@ public class GameEngine
 
     #region Kurulum
 
-    private GameState CreateNewState() => new()
+    private GameState CreateNewState()
     {
-        Properties = GameData.BoardProperties.Select(CloneProperty).ToList(),
-        NasipDeck = CreateShuffledDeck(GameData.NasipCards),
-        KamuFonuDeck = CreateShuffledDeck(GameData.KamuFonuCards)
+        var def = TemplateRules.CreateDefault();
+        return new GameState
+        {
+            BoardName = def.Name,
+            Settings = def.Settings,
+            Properties = def.Properties.Select(CloneProperty).ToList(),
+            NasipCardSet = def.NasipCards.Select(CloneCard).ToList(),
+            KamuFonuCardSet = def.KamuFonuCards.Select(CloneCard).ToList(),
+            NasipDeck = CreateShuffledDeck(def.NasipCards),
+            KamuFonuDeck = CreateShuffledDeck(def.KamuFonuCards)
+        };
+    }
+
+    private static Card CloneCard(Card c) => new()
+    {
+        Id = c.Id,
+        Type = c.Type,
+        Title = c.Title,
+        Description = c.Description,
+        ActionType = c.ActionType,
+        TargetPosition = c.TargetPosition,
+        MoneyAmount = c.MoneyAmount,
+        HouseCost = c.HouseCost,
+        HotelCost = c.HotelCost
     };
 
     private static Property CloneProperty(Property source) => new()
@@ -1339,20 +1460,16 @@ public class GameEngine
         UtilityMultiplier2 = source.UtilityMultiplier2
     };
 
-    private List<Card> CreateShuffledDeck(Card[] sourceCards)
+    /// <summary>Çekilmemiş kartların sırasını korur, metin/tutarlarını ana setle eşitler.</summary>
+    private static List<Card> SyncDeckWithSet(List<Card> deck, IReadOnlyList<Card> set)
     {
-        var cards = sourceCards.Select(c => new Card
-        {
-            Id = c.Id,
-            Type = c.Type,
-            Title = c.Title,
-            Description = c.Description,
-            ActionType = c.ActionType,
-            TargetPosition = c.TargetPosition,
-            MoneyAmount = c.MoneyAmount,
-            HouseCost = c.HouseCost,
-            HotelCost = c.HotelCost
-        }).ToList();
+        var byId = set.ToDictionary(c => c.Id);
+        return deck.Select(c => byId.TryGetValue(c.Id, out var master) ? CloneCard(master) : CloneCard(c)).ToList();
+    }
+
+    private List<Card> CreateShuffledDeck(IEnumerable<Card> sourceCards)
+    {
+        var cards = sourceCards.Select(CloneCard).ToList();
 
         for (int i = cards.Count - 1; i > 0; i--)
         {

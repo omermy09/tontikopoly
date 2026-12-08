@@ -1,0 +1,182 @@
+@using TontikMonopoly.Core.Models
+
+<div class="tpl-fields">
+    <div class="form-grid">
+        @if (IncludeName)
+        {
+            <label class="field tpl-name-field">
+                <span>Kare adı (@(Property.Id + 1). kare)</span>
+                <input class="text-input" maxlength="@GameData.MaxSquareNameLength" @bind="Property.Name" />
+            </label>
+        }
+
+        <label class="field tpl-color-field">
+            <span>Renk etiketi</span>
+            <span class="tpl-color-input">
+                <input type="color" value="@SafeHex" @onchange="OnColorPicked" aria-label="Renk seç" />
+                <input class="text-input" maxlength="7" @bind="Property.ColorHex" aria-label="Renk kodu" />
+            </span>
+        </label>
+
+        @switch (Property.Type)
+        {
+            case PropertyType.Arsa:
+                <label class="field">
+                    <span>Satın alma fiyatı (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxDeedAmount" @bind="Property.Price" />
+                </label>
+                <label class="field">
+                    <span>Ev / Konak maliyeti (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxDeedAmount" @bind="Property.HouseCost" />
+                </label>
+                <label class="field">
+                    <span>Boş arsa kirası (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxRentAmount" @bind="Property.BaseRent" />
+                </label>
+                <label class="field">
+                    <span>Tam renk seti kirası (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxRentAmount" @bind="Property.FullSetRent" />
+                </label>
+                <label class="field">
+                    <span>1 ev kirası (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxRentAmount" @bind="Property.Rent1House" />
+                </label>
+                <label class="field">
+                    <span>2 ev kirası (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxRentAmount" @bind="Property.Rent2Houses" />
+                </label>
+                <label class="field">
+                    <span>3 ev kirası (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxRentAmount" @bind="Property.Rent3Houses" />
+                </label>
+                <label class="field">
+                    <span>4 ev kirası (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxRentAmount" @bind="Property.Rent4Houses" />
+                </label>
+                <label class="field">
+                    <span>Konak kirası (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxRentAmount" @bind="Property.RentHotel" />
+                </label>
+                break;
+
+            case PropertyType.UgrakNoktasi:
+                <label class="field">
+                    <span>Satın alma fiyatı (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxDeedAmount" @bind="Property.Price" />
+                </label>
+                <label class="field">
+                    <span>1 Uğrak Noktası kirası</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxRentAmount" @bind="Property.RailroadRent1" />
+                </label>
+                <label class="field">
+                    <span>2 Uğrak Noktası kirası</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxRentAmount" @bind="Property.RailroadRent2" />
+                </label>
+                <label class="field">
+                    <span>3 Uğrak Noktası kirası</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxRentAmount" @bind="Property.RailroadRent3" />
+                </label>
+                <label class="field">
+                    <span>4 Uğrak Noktası kirası</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxRentAmount" @bind="Property.RailroadRent4" />
+                </label>
+                break;
+
+            case PropertyType.KamuHizmetti:
+                <label class="field">
+                    <span>Satın alma fiyatı (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxDeedAmount" @bind="Property.Price" />
+                </label>
+                <label class="field">
+                    <span>1 hizmette zar çarpanı</span>
+                    <input class="text-input" type="number" min="@GameData.MinUtilityMultiplier" max="@GameData.MaxUtilityMultiplier"
+                           @bind="Property.UtilityMultiplier1" />
+                </label>
+                <label class="field">
+                    <span>2 hizmette zar çarpanı</span>
+                    <input class="text-input" type="number" min="@GameData.MinUtilityMultiplier" max="@GameData.MaxUtilityMultiplier"
+                           @bind="Property.UtilityMultiplier2" />
+                </label>
+                break;
+
+            case PropertyType.OzelKare when GameData.IsFeeSquare(Property.Id):
+                <label class="field">
+                    <span>Ödenen tutar (TL)</span>
+                    <input class="text-input" type="number" min="0" max="@GameData.MaxRentAmount" @bind="Property.BaseRent" />
+                </label>
+                break;
+        }
+    </div>
+
+    <p class="hint">@RuleNote</p>
+
+    @if (Property.Type != PropertyType.OzelKare)
+    {
+        <p class="muted small tpl-derived">
+            İpotek: <strong>@Property.MortgageValue.ToString("N0") TL</strong> ·
+            İpotek kaldırma: <strong>@Property.UnmortgageCost.ToString("N0") TL</strong> ·
+            Kamu Fonu'na satış: <strong>@Property.KamuFonuSaleValue.ToString("N0") TL</strong> (%@GameData.KamuFonuSalePercent; Miras'ta %@GameData.MirasPropertyWealthPercent)
+        </p>
+    }
+
+    <div class="inline-actions">
+        @if (TemplateRules.PropertyDiffersFromDefault(Property))
+        {
+            <button class="btn ghost danger small-btn" type="button" @onclick="OnReset">Bu kareyi varsayılana döndür</button>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Property Property { get; set; } = default!;
+    [Parameter] public GameSettings Settings { get; set; } = new();
+    [Parameter] public bool IncludeName { get; set; } = true;
+    [Parameter] public EventCallback OnReset { get; set; }
+
+    private string SafeHex => TemplateRules.NormalizeHex(Property.ColorHex, "#64748B");
+
+    private void OnColorPicked(ChangeEventArgs e)
+    {
+        var value = e.Value?.ToString();
+        if (!string.IsNullOrWhiteSpace(value))
+            Property.ColorHex = value.ToUpperInvariant();
+    }
+
+    private string RuleNote => Property.Type switch
+    {
+        PropertyType.Arsa =>
+            $"Renk grubu: {ColorGroupLabel}. Grup üyeleri ve eşit inşa kuralı korunur (en çok 4 ev + 1 konak); tam set boş arsa kirası yukarıdaki \"Tam renk seti kirası\" alanından alınır.",
+        PropertyType.UgrakNoktasi =>
+            "Aynı oyuncunun sahip olduğu Uğrak Noktası sayısına göre kira uygulanır. Nasip Uğrak kartı normal kiranın %150'sini yukarı yuvarlayarak alır.",
+        PropertyType.KamuHizmetti =>
+            $"Kira = zar toplamı × çarpan (1 veya 2 Kamu Hizmeti). Nasip Kamu Hizmeti kartı yeniden zar attırıp {GameData.UtilityCardRentMultiplier}× uygular.",
+        _ when Property.Id == GameData.StartPosition =>
+            $"Başlangıçtan geçiş +{Settings.PassStartBonus:N0} TL öder; tutar Genel sekmesindeki \"Başlangıç geçiş bonusu\" alanından yönetilir.",
+        _ when Property.Id == GameData.KodesPosition =>
+            $"Ziyaret / Kodes karesi. Kodes çıkış bedeli ({Settings.KodesFine:N0} TL) Genel sekmesindedir; çift zar ve en çok {GameData.KodesMaxTurns} deneme kuralı sabittir.",
+        _ when Property.Id == GameData.GoToKodesPosition =>
+            "Bu kareye gelen piyon masada doğrudan 11. kareye (Kodes) gider; Başlangıç geçiş bonusu almaz.",
+        _ when Property.Id == GameData.FreeParkingPosition =>
+            "Ücretsiz Otopark: ödeme yapılmaz, Kamu Fonu'nda biriken para buradan dağıtılmaz.",
+        _ when GameData.KamuFonuPositions.Contains(Property.Id) =>
+            "Kamu Fonu karesi: masadaki Kamu Fonu destesinden kart çekilir.",
+        _ when GameData.NasipPositions.Contains(Property.Id) =>
+            "Nasip karesi: masadaki Nasip destesinden kart çekilir.",
+        _ when GameData.IsFeeSquare(Property.Id) =>
+            "Bu kareye gelen oyuncu yukarıdaki tutarı Kamu Fonu'na öder.",
+        _ => "Özel karenin konumu ve temel işlevi korunur; adını ve rengini özelleştirebilirsin."
+    };
+
+    private string ColorGroupLabel
+    {
+        get
+        {
+            if (GameData.ColorGroups.TryGetValue(Property.Color, out var ids))
+            {
+                string members = string.Join(", ", ids.Select(id => $"{id + 1}."));
+                return $"{ColorNames.Of(Property.Color)} ({members} kare)";
+            }
+            return ColorNames.Of(Property.Color);
+        }
+    }
+}
