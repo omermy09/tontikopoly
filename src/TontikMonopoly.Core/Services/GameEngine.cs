@@ -383,7 +383,7 @@ public class GameEngine
         WealthCalculator.PercentValue(property.Price, Rules.PropertyValuePercent);
 
     /// <summary>
-    /// Başlangıçtan geçiş (+200 TL). Modlu oyunda bankacının (ilk oyuncunun) geçişi turu
+    /// Başlangıçtan geçiş (tutar şablondaki PassStartBonus'tan; varsayılan +200 TL). Modlu oyunda bankacının (ilk oyuncunun) geçişi turu
     /// ilerletir; son turda Yıldırım'ı, hedef aşıldıysa Miras'ı tasfiye aşamasına taşır.
     /// </summary>
     public OperationResult PassStart(int playerId)

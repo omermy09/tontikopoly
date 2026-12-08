@@ -256,7 +256,7 @@ else if (_showEnd)
 
     private string ModeInfoText => Engine.Rules.HasWealthTarget
         ? $"Net servet = nakit + mülk (%{Engine.Rules.PropertyValuePercent}) + ev/konak (%{Engine.Rules.StructureWealthPercent}) − ipotek kaldırma. Tur, {BankerName} Başlangıçtan geçince ilerler."
-        : $"Tur, {BankerName} Başlangıçtan geçtiğinde (+200 TL) birer birer ilerler.";
+        : $"Tur, {BankerName} Başlangıçtan geçtiğinde (+{Engine.PassStartBonus} TL) birer birer ilerler.";
 
     protected override void OnInitialized()
     {
