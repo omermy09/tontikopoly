@@ -357,6 +357,16 @@ jobs:
           set -e
           rm -rf /tmp/tpl-publish /tmp/tpl-site
           dotnet publish src/TontikMonopoly.Web/TontikMonopoly.Web.csproj -c Release -o /tmp/tpl-publish -p:TreatWarningsAsErrors=true | tail -n 5
+          python3 - <<'PY'
+          import hashlib, pathlib
+          root = pathlib.Path('/tmp/tpl-publish/wwwroot')
+          digest = hashlib.sha256((root / 'css' / 'app.css').read_bytes()).hexdigest()[:12]
+          index = root / 'index.html'
+          html = index.read_text(encoding='utf-8')
+          assert '<base href="/" />' in html and 'href="css/app.css"' in html
+          html = html.replace('<base href="/" />', '<base href="/tontikopoly/" />', 1)
+          index.write_text(html.replace('href="css/app.css"', f'href="css/app.css?v={digest}"', 1), encoding='utf-8')
+          PY
           mkdir -p /tmp/tpl-site/tontikopoly
           cp -r /tmp/tpl-publish/wwwroot/. /tmp/tpl-site/tontikopoly/
           cp /tmp/tpl-site/tontikopoly/index.html /tmp/tpl-site/tontikopoly/404.html
@@ -766,7 +776,8 @@ jobs:
             }
 
             if (httpErrors.size) console.log('::error::HTTP HATALARI: ' + [...httpErrors].join(' | '));
-            check(consoleErrors.length === 0, 'Konsol / sayfa hatası yok', consoleErrors.slice(0, 2).join(' | ') + ' (toplam ' + consoleErrors.length + ')');
+            check(consoleErrors.length === 0 && httpErrors.size === 0, 'Konsol / sayfa / HTTP hatası yok',
+              consoleErrors.slice(0, 2).join(' | ') + ' (konsol ' + consoleErrors.length + ', http ' + httpErrors.size + ')');
           } catch (err) {
             failed++;
             console.log('::error::E2E EXCEPTION: ' + String(err?.message || err).split('\n')[0]);
