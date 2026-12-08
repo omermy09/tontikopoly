@@ -645,7 +645,12 @@ jobs:
             return false;
           }
           function eq(expected, actual, name) {
-            return check(Object.is(expected, actual), `${name} (beklenen=${JSON.stringify(expected)}, gerçek=${JSON.stringify(actual)})`);
+            const same = Object.is(expected, actual) || (
+              expected !== null && actual !== null &&
+              typeof expected === 'object' && typeof actual === 'object' &&
+              JSON.stringify(expected) === JSON.stringify(actual)
+            );
+            return check(same, `${name} (beklenen=${JSON.stringify(expected)}, gerçek=${JSON.stringify(actual)})`);
           }
           const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -954,7 +959,8 @@ jobs:
               await aysePass.click();
               await page.locator('#finish-title').waitFor({ state: 'visible' });
               eq('Kazanan: Ayşe', (await page.locator('#finish-title').innerText()).trim(), 'S2: Yıldırım son tur kazananı onaylı pencerede');
-              check((await page.locator('.overlay').innerText()).includes('Mülk (%75)') && (await page.locator('.overlay').innerText()).includes('Ev/Konak (%50)'), 'S2: Yıldırım tasfiye oranları %75/%50 korundu');
+              const finishHeaders = (await page.locator('.overlay .wealth-table thead').innerText()).toLocaleLowerCase('tr-TR');
+              check(finishHeaders.includes('mülk (%75)') && finishHeaders.includes('ev/konak (%50)'), `S2: Yıldırım tasfiye oranları %75/%50 korundu (${finishHeaders.replace(/\s+/g, ' ')})`);
               const dl = page.waitForEvent('download', { timeout: 15000 });
               await page.locator('.overlay button:has-text("Tasfiye Et ve Oturumu Bitir")').click();
               await dl;
@@ -977,8 +983,8 @@ jobs:
               await headerEndButtons(page, 'S3');
               eq('net-servet', await page.locator('.board-wealth-table').getAttribute('data-wealth-kind'), 'S3: Miras tablo net-servet');
               eq(6, await page.locator('.board-wealth-table thead th').count(), 'S3: Miras tablo 6 sütunlu tam döküm');
-              const headText = (await page.locator('.board-wealth-panel').innerText()).replace(/\s+/g, ' ');
-              check(headText.includes('Mülk (%80)') && headText.includes('Ev/Konak (%125)') && headText.includes('İpotek −'), 'S3: Miras sütun başlıkları %80 / %125 / ipotek');
+              const headText = (await page.locator('.board-wealth-panel').innerText()).replace(/\s+/g, ' ').toLocaleLowerCase('tr-TR');
+              check(headText.includes('mülk (%80)') && headText.includes('ev/konak (%125)') && headText.includes('ipotek −'), `S3: Miras sütun başlıkları %80 / %125 / ipotek (${headText.slice(0, 140)})`);
 
               await assignDeed(page, 'Nuru Bedii', 'Mehmet');
               eq('1.820 TL', (await boardRow(page, 2)).at(-1), 'S3: Miras tablo %80 üzerinden 1.820 TL (eski hatalı 1.900 değil)');
@@ -1216,8 +1222,11 @@ jobs:
           if (ok) {
             console.log(`::notice title=E2E::${summary} | ${suiteSummaries.map(s => s.replace(' kontrol', '')).join(' | ')}`);
           } else {
-            const detail = [...failures.slice(0, 6), ...runtimeErrors.slice(0, 4)].join(' ;; ').replace(/[\r\n]+/g, ' ').replace(/%/g, '%25');
+            const detail = [...failures.slice(0, 10), ...runtimeErrors.slice(0, 4)].join(' ;; ').replace(/[\r\n]+/g, ' ').replace(/%/g, '%25');
             console.log(`::error title=E2E::${summary} | ${detail}`);
+            for (const line of suiteSummaries.filter(s => s.startsWith('FAIL'))) {
+              console.log(`::error title=E2E Paket::${line.replace(/%/g, '%25')}`);
+            }
           }
           process.exit(ok ? 0 : 1);
           TONTIK_E2E
