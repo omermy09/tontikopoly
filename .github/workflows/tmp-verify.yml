@@ -388,6 +388,8 @@ jobs:
             else { layoutFailed++; console.log(`::error::LAYOUT FAIL: ${name} ${detail}`); }
           }
           const digits = s => parseInt(String(s ?? '').replace(/[^0-9-]/g, '').replace(/(?!^)-/g, ''), 10);
+          const rawText = async loc => ((await loc.textContent()) || '').replace(/\s+/g, ' ').trim();
+          const stripBal = async i => digits(await page.locator('.player-card .balance').nth(i).innerText());
           const sleep = ms => new Promise(r => setTimeout(r, ms));
 
           const browser = await chromium.launch({
@@ -447,7 +449,7 @@ jobs:
             await openApp();
             const tplPanel = page.locator('.setup-panel[aria-label="Tahta şablonu"]');
             check(await tplPanel.count() === 1, 'Kurulumda Tahta Şablonu paneli var');
-            check((await tplPanel.locator('.panel-head').innerText()).includes('Varsayılan'), 'İlk açılış Varsayılan rozeti');
+            check((await rawText(tplPanel.locator('.panel-head'))).includes('Varsayılan'), 'İlk açılış Varsayılan rozeti');
             check(await tplPanel.locator('button:has-text("Varsayılana Dön")').count() === 0, 'Varsayılanda sıfırlama düğmesi gizli');
 
             // Vazgeç onayı: reddedince açık kalır, kabul edince kapanır ve uygulanmaz
@@ -462,7 +464,7 @@ jobs:
             check(await page.locator('.tpl-modal').count() === 1, 'Vazgeç reddedilince editör açık kalır');
             await page.locator('.tpl-foot button:has-text("Vazgeç")').click();
             await page.waitForSelector('.tpl-modal', { state: 'detached' });
-            check((await tplPanel.locator('.panel-head').innerText()).includes('Varsayılan'), 'Vazgeçilince şablon değişmez');
+            check((await rawText(tplPanel.locator('.panel-head'))).includes('Varsayılan'), 'Vazgeçilince şablon değişmez');
 
             // Gerçek özelleştirme
             await tplPanel.locator('button:has-text("Tahtayı Özelleştir")').click();
@@ -539,7 +541,7 @@ jobs:
             await page.locator('.tpl-foot button:has-text("Kaydet ve Uygula")').click();
             await page.waitForSelector('.tpl-modal', { state: 'detached', timeout: 10000 });
             await page.waitForTimeout(200);
-            check((await tplPanel.locator('.panel-head').innerText()).includes('Özelleştirilmiş'), 'Kayıt sonrası Özelleştirilmiş rozeti');
+            check((await rawText(tplPanel.locator('.panel-head'))).includes('Özelleştirilmiş'), 'Kayıt sonrası Özelleştirilmiş rozeti');
             const sumText = (await tplPanel.locator('.template-summary').innerText()).replace(/\s+/g, ' ');
             check(sumText.includes('Ankara Ligi') && (sumText.includes('2.000') || sumText.includes('2,000')), 'Özet tahta adı ve 2.000 TL: ' + sumText);
             check(sumText.includes('250') && sumText.includes('75'), 'Özet geçiş +250 ve Kodes 75');
@@ -608,7 +610,7 @@ jobs:
             await propModal.locator('input[type="checkbox"]').check();
             await propModal.locator('button:has-text("Ata")').click();
             await page.waitForTimeout(150);
-            check(digits(await mertCard.locator('.big-balance').innerText()) === 1880, 'Mert 120 TL ödedi (2.000−120)');
+            check(await stripBal(1) === 1880, 'Mert 120 TL ödedi (2.000−120)');
             await propModal.locator('button[aria-label="Kapat"]').click();
             await page.waitForSelector('.overlay', { state: 'detached' });
 
@@ -626,10 +628,10 @@ jobs:
             await rentPanel.locator('button:has-text("Hesapla")').click();
             await page.waitForSelector('.rent-amount');
             check(digits(await page.locator('.rent-amount').innerText()) === 20, 'Özel tam set kirası 20 TL');
-            const ayseBeforeRent = digits(await ayseCard.locator('.big-balance').innerText());
+            const ayseBeforeRent = await stripBal(0);
             await page.locator('.rent-result button:has-text("Öde")').click();
             await page.waitForTimeout(180);
-            check(digits(await ayseCard.locator('.big-balance').innerText()) === ayseBeforeRent - 20, 'Kira 20 TL tahsil edildi');
+            check(await stripBal(0) === ayseBeforeRent - 20, 'Kira 20 TL tahsil edildi');
 
             await page.locator('.prop-button', { hasText: 'Dayanışma Sandığı' }).click();
             await page.waitForSelector('.overlay .modal');
@@ -662,7 +664,7 @@ jobs:
             // Varsayılana dön -> sonra indirilen şablonu ve oturum yedeğini geri yükle
             await tplAfterNew.locator('button:has-text("Varsayılana Dön")').click();
             await page.waitForTimeout(300);
-            check((await tplAfterNew.locator('.panel-head').innerText()).includes('Varsayılan'), 'Varsayılana Dön rozeti');
+            check((await rawText(tplAfterNew.locator('.panel-head'))).includes('Varsayılan'), 'Varsayılana Dön rozeti');
             const balDef = await page.locator('.setup-player .grow .muted').allInnerTexts();
             check(balDef.every(t => digits(t) === 1500), 'Varsayılana dönünce bakiyeler 1.500 TL');
 
@@ -764,7 +766,16 @@ jobs:
             check(consoleErrors.length === 0, 'Konsol / sayfa hatası yok', consoleErrors.join(' | '));
           } catch (err) {
             failed++;
-            console.log('::error::E2E EXCEPTION: ' + (err?.stack || err));
+            console.log('::error::E2E EXCEPTION: ' + String(err?.message || err).split('\n')[0]);
+            try {
+              const snap = await page.evaluate(() => ({
+                url: location.href,
+                overlay: document.querySelector('.overlay')?.textContent?.replace(/\s+/g, ' ').slice(0, 300) || null,
+                msgs: [...document.querySelectorAll('.message,.alert')].map(e => e.textContent?.trim()).join(' | ').slice(0, 300),
+                body: document.body.innerText.replace(/\s+/g, ' ').slice(0, 500)
+              }));
+              console.log('::error::E2E SNAP: ' + JSON.stringify(snap));
+            } catch {}
             try { await page.screenshot({ path: '/tmp/tpl-e2e/fail.png', fullPage: true }); } catch {}
           } finally {
             console.log(`::notice::E2E SONUÇ: ${passed} geçti, ${failed} kaldı`);
