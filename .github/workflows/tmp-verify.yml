@@ -1371,7 +1371,8 @@ jobs:
 
             await tab('Emlak');
             check(await emlakHeader() === 'Sahipli mülk: 0 / 40', 'M3: başlangıç etiketi "Sahipli mülk: 0 / 40"', await emlakHeader());
-            const kiraOptions = await page.locator('.panel', { hasText: 'Kira Hesaplayıcı' }).first().locator('select').nth(3).locator('option').allInnerTexts();
+            const kiraPanel = page.locator('section.panel', { has: page.locator('h2', { hasText: 'Kira Hesaplayıcı' }) }).first();
+            const kiraOptions = await kiraPanel.locator('select').nth(2).locator('option').allInnerTexts();
             check(kiraOptions.some(t => t.includes('Uğrak 1,5 kat')) && !kiraOptions.some(t => t.includes('1.5 kat')),
               'M2: kira türü seçeneği "Uğrak 1,5 kat"', JSON.stringify(kiraOptions));
 
@@ -1437,10 +1438,10 @@ jobs:
             check(rows.find(r => r.id === 1).mulkText === '400' && rows.find(r => r.id === 1).toplamText === tl(16050 + 400),
               'M5: Ayşe 2 Uğrak = 400 mülk', JSON.stringify(rows.find(r => r.id === 1)));
 
-            const rentPanel = page.locator('.panel', { hasText: 'Kira Hesaplayıcı' }).first();
+            const rentPanel = page.locator('section.panel', { has: page.locator('h2', { hasText: 'Kira Hesaplayıcı' }) }).first();
             await rentPanel.locator('select').nth(0).selectOption('5');
             await rentPanel.locator('select').nth(1).selectOption('2');
-            await rentPanel.locator('select').nth(3).selectOption('NasipUgrakNoktasi');
+            await rentPanel.locator('select').nth(2).selectOption('NasipUgrakNoktasi');
             await rentPanel.locator('button:has-text("Hesapla")').click();
             await page.waitForSelector('.rent-amount');
             const rentText = (await page.locator('.rent-result').innerText()).replace(/\s+/g, ' ');
