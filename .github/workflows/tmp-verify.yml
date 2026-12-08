@@ -723,12 +723,14 @@ jobs:
           const readHistory = page => page.evaluate(async () => JSON.parse((await window.tontik.get("history-v1")) || "[]"));
           
           async function addPlayers(page, names) {
+            const before = await page.locator('button:has-text("Çıkar")').count();
             for (const name of names) {
               await page.getByPlaceholder("Oyuncu adı").fill(name);
               await page.getByRole("button", { name: "Ekle", exact: true }).click();
             }
-            await page.locator('button:has-text("Çıkar")').first().waitFor();
-            check((await page.locator('button:has-text("Çıkar")').count()) === names.length, `${names.length} oyuncu eklendi`);
+            await page.locator('button:has-text("Çıkar")').nth(before + names.length - 1).waitFor();
+            const after = await page.locator('button:has-text("Çıkar")').count();
+            check(after === before + names.length, `${names.length} oyuncu eklendi (${before}→${after})`);
           }
           
           async function setNumberChange(locator, value) {
@@ -833,9 +835,22 @@ jobs:
               await fn(page, context);
             } catch (err) {
               failed++;
-              const line = `${name} beklenmeyen hata: ${err.message}`;
+              const detail = String(err.message || err).split("\n").slice(0, 8).join(" | ").replace(/%/g, "%25").replace(/\r/g, "");
+              const line = `${name} beklenmeyen hata: ${detail}`;
               errors.push(line);
               console.error(`::error::${line}`);
+              try {
+                const diag = await page.evaluate(async () => ({
+                  game: !!document.querySelector(".game-header"),
+                  setup: !!document.querySelector(".setup"),
+                  overlay: document.querySelector(".overlay")?.textContent?.slice(0, 160) || null,
+                  banner: document.querySelector(".winner-announcement")?.textContent?.slice(0, 160) || null,
+                  scrollY: window.scrollY,
+                  calls: window.__celebrateCalls,
+                  state: JSON.parse((await window.tontik.get("state-v3")) || "{}")
+                }));
+                console.error(`::error::${name} tanı: game=${diag.game} setup=${diag.setup} scrollY=${diag.scrollY} started=${diag.state.isSessionStarted} pending=${JSON.stringify(diag.state.pendingFinish)} calls=${JSON.stringify(diag.calls)} overlay=${diag.overlay} banner=${diag.banner}`.replace(/%/g, "%25"));
+              } catch { }
             } finally {
               await context.close();
               const count = passed + failed;
@@ -994,6 +1009,7 @@ jobs:
             check(alertText.includes("Hedef aşıldı — tur sonu bekleniyor") && alertText.includes("otomatik kazanır"),
               "tur ortasında hedef aşılınca uyarı çıkar, oyun sürer", alertText);
             check((await readHistory(page)).length === 0 && (await readState(page)).isSessionStarted, "tur ortasında otomatik bitiş yok");
+            console.log("::notice::4.1 tur ortası uyarı doğrulandı");
           
             await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
             await passStart(page, "Mehmet");
@@ -1019,6 +1035,7 @@ jobs:
             check((await autoTitle.textContent()) === "Mehmet kazandı! Hedefe ulaştı", "tur sonunda oyun içinde net 'X kazandı! Hedefe ulaştı' penceresi");
             check((await page.locator('[data-auto-finish="true"] button:has-text("Tasfiye Et")').count()) === 0,
               "otomatik pencerede elle tasfiye/bitiş düğmesi yok");
+            console.log("::notice::4.2 oyun içi otomatik kazanan penceresi doğrulandı");
           
             const dl = await dlPromise;
             check(/^tontikopoly-ani-\d{8}-\d{4}\.json$/.test(dl.suggestedFilename()), "anı JSON dosyası otomatik indirildi", dl.suggestedFilename());
