@@ -116,6 +116,10 @@
                     @if (open)
                     {
                         <div class="memory-detail">
+                            @if (item.WinnerAnnouncement is { Length: > 0 } targetNote)
+                            {
+                                <p class="message ok">@targetNote</p>
+                            }
                             @if (item.FinalWealth is { Count: > 0 } finalWealth)
                             {
                                 <div class="modal-section">

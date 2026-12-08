@@ -170,7 +170,40 @@
     }
 </div>
 
-@if (State.PendingFinish is { } finish)
+@if (ActiveAutoFinish is { } autoFinish)
+{
+    <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="auto-finish-title" data-auto-finish="true">
+        <div class="modal wide">
+            <p class="eyebrow">@Engine.Rules.Name · @(autoFinish.CompletedRound). tur sonu · Hedef @State.TargetWealth.ToString("N0") TL</p>
+            <h2 id="auto-finish-title" class="winner-headline">@autoFinish.TargetWinAnnouncement</h2>
+
+            <p class="muted">
+                En yüksek net servet: <strong>@autoFinish.TopWealth.ToString("N0") TL</strong>.
+                Oturum elle onay beklemeden tasfiye edilip kazanan kaydıyla anılara kaydediliyor, anı dosyası indiriliyor ve kutlama başlatılıyor…
+            </p>
+
+            @if (_autoFinishError is not null)
+            {
+                <p class="message error">@_autoFinishError</p>
+            }
+
+            <div class="modal-section">
+                <h3>Son Net Servet Dökümü</h3>
+                <WealthTable Standings="autoFinish.Standings" WinnerIds="autoFinish.WinnerIds" />
+            </div>
+
+            @if (_autoFinishError is not null && State.PendingFinish is not null)
+            {
+                <div class="modal-actions">
+                    <button class="btn primary" type="button" disabled="@_savingFinish" @onclick="RetryAutoFinish">
+                        @(_savingFinish ? "Kaydediliyor…" : "Otomatik Kaydı Yeniden Dene")
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+}
+else if (State.PendingFinish is { } finish)
 {
     <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="finish-title">
         <div class="modal wide">
@@ -218,20 +251,48 @@ else if (_showEnd)
 {
     <div class="overlay" role="dialog" aria-modal="true">
         <div class="modal">
-            <p class="eyebrow">Oturum Sonu</p>
+            <p class="eyebrow">Oturum Sonu · @Engine.Rules.Name</p>
             <h2>Oturumu Bitir</h2>
-            <p class="muted">Kazananı seçin. Özet ve tam günlük anılara kaydedilir; anı dosyası cihaza indirilir. Ardından yeni oturum kurulumu açılır.</p>
+            <p class="muted">
+                @if (Engine.Rules.HasWealthTarget)
+                {
+                    <span>
+                        Tutarlar Miras net servetidir: nakit + mülk (%@Engine.Rules.PropertyValuePercent) + ev/konak
+                        (%@Engine.Rules.StructureWealthPercent) − ipotek kaldırma. En yüksek net servetli oyuncu önerildi;
+                        isterseniz değiştirebilirsiniz. Özet ve tam günlük anılara kaydedilir, anı dosyası indirilir.
+                    </span>
+                }
+                else
+                {
+                    <span>Kazananı seçin. Tutarlar güncel nakit bakiyesidir. Özet ve tam günlük anılara kaydedilir; anı dosyası cihaza indirilir. Ardından yeni oturum kurulumu açılır.</span>
+                }
+            </p>
 
             <label class="field">
                 <span>Kazanan</span>
-                <select class="text-input" @bind="_winnerId">
+                <select class="text-input" @bind="_winnerId" data-amount-kind="@(Engine.Rules.HasWealthTarget ? "net-servet" : "nakit")">
                     <option value="0">Kazanan yok</option>
                     @foreach (var player in State.Players)
                     {
-                        <option value="@player.Id">@player.Name (@player.Balance.ToString("N0") TL)</option>
+                        if (Engine.Rules.HasWealthTarget && WealthOf(player.Id) is { } wealth)
+                        {
+                            <option value="@player.Id">@MirasWinnerOption(player, wealth)</option>
+                        }
+                        else
+                        {
+                            <option value="@player.Id">@player.Name (@player.Balance.ToString("N0") TL)</option>
+                        }
                     }
                 </select>
             </label>
+
+            @if (Engine.Rules.HasWealthTarget && SuggestedStanding is { } suggested)
+            {
+                <p class="hint end-winner-hint">
+                    Önerilen kazanan: <strong>@suggested.PlayerName</strong> · @suggested.NetWealth.ToString("N0") TL net servet
+                    @(IsTopWealthTied ? "(en yüksek net servette eşitlik var; nakit fazlası ve oturma sırasıyla öne alındı)" : "(en yüksek net servet)").
+                </p>
+            }
 
             <div class="modal-actions">
                 <button class="btn ghost" type="button" @onclick="CloseEndDialog">Vazgeç</button>
@@ -245,6 +306,10 @@ else if (_showEnd)
     private string _tab = "oyuncular";
     private bool _showEnd;
     private bool _savingFinish;
+    private ModeFinishSummary? _autoFinishInProgress;
+    private string? _autoFinishKey;
+    private string? _autoFinishError;
+    private bool _disposed;
     private int _winnerId;
     private string? _message;
     private bool _messageIsError;
@@ -260,6 +325,28 @@ else if (_showEnd)
     private int OwnedCount => State.Properties.Count(p => p.HasOwner);
     private string BankerName => Engine.GetPlayer(Engine.BankerPlayerId)?.Name ?? "Bankacı";
     private string LastUndoText => Engine.UndoDescriptions.FirstOrDefault() ?? "Son işlemi geri al";
+
+    /// <summary>Tasfiye PendingFinish'i temizlediğinde de kayıt bitene kadar duyuru ekranda kalır.</summary>
+    private ModeFinishSummary? ActiveAutoFinish =>
+        State.PendingFinish is { AutoFinish: true } pending ? pending : _autoFinishInProgress;
+
+    private WealthBreakdown? SuggestedStanding =>
+        Engine.Rules.HasWealthTarget
+            ? _wealthByPlayer.Values
+                .OrderByDescending(w => w.NetWealth)
+                .ThenByDescending(w => w.Balance)
+                .ThenBy(w => w.PlayerId)
+                .FirstOrDefault()
+            : null;
+
+    private bool IsTopWealthTied => SuggestedStanding is { } top &&
+        _wealthByPlayer.Values.Count(w => w.NetWealth == top.NetWealth) > 1;
+
+    private string MirasWinnerOption(Player player, WealthBreakdown wealth)
+    {
+        string suggestion = player.Id == SuggestedStanding?.PlayerId ? " · Önerilen" : "";
+        return $"{player.Name} — Servet: {wealth.NetWealth.ToString("N0")} TL (nakit {wealth.Balance.ToString("N0")} TL){suggestion}";
+    }
 
     private int CompletedRounds => State.PendingFinish is not null
         ? State.PendingFinish.CompletedRound
@@ -282,13 +369,13 @@ else if (_showEnd)
             if (State.IsOvertime)
                 return $"Uzatma turu! {BankerName} Başlangıçtan geçtiğinde tek lider oyunu kazanır.";
             if (HasReachedTarget)
-                return $"Hedef aşıldı — tur sonu bekleniyor. {BankerName} Başlangıçtan geçtiğinde hedefi geçenler arasında en yüksek net servet kazanır.";
+                return $"Hedef aşıldı — tur sonu bekleniyor. {BankerName} Başlangıçtan geçtiğinde hedefi geçenler arasında en yüksek net servet otomatik kazanır (eşitlikte ortak kazanan).";
             return null;
         }
     }
 
     private string ModeInfoText => Engine.Rules.HasWealthTarget
-        ? $"Net servet = nakit + mülk (%{Engine.Rules.PropertyValuePercent}) + ev/konak (%{Engine.Rules.StructureWealthPercent}) − ipotek kaldırma. Tur, {BankerName} Başlangıçtan geçince ilerler."
+        ? $"Net servet = nakit + mülk (%{Engine.Rules.PropertyValuePercent}) + ev/konak (%{Engine.Rules.StructureWealthPercent}) − ipotek kaldırma. Tur, {BankerName} Başlangıçtan geçince ilerler; tur sonunda hedefe ulaşılmışsa kazanan otomatik ilan edilip oturum anılara kaydedilir."
         : $"Tur, {BankerName} Başlangıçtan geçtiğinde (+{Engine.PassStartBonus:N0} TL) birer birer ilerler.";
 
     protected override void OnInitialized()
@@ -296,6 +383,8 @@ else if (_showEnd)
         RefreshWealth();
         Session.Changed += OnSessionChanged;
         History.Changed += OnHistoryChanged;
+        // Sayfa, Miras tur-sonu kararı ile otomatik kayıt arasında yenilendiyse kaldığı yerden bitirir.
+        TryStartAutoFinish();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -355,8 +444,12 @@ else if (_showEnd)
 
     private void OnSessionChanged() => InvokeAsync(() =>
     {
+        if (_disposed)
+            return;
+
         RefreshWealth();
         StateHasChanged();
+        TryStartAutoFinish();
     });
 
     private void OnHistoryChanged() => InvokeAsync(StateHasChanged);
@@ -374,9 +467,12 @@ else if (_showEnd)
         if (Engine.IsFinishPending)
             return;
 
+        RefreshWealth();
         _showEnd = true;
+        // Miras'ta (ve Yıldırım'da mevcut davranışla) sıralamanın başındaki oyuncu önerilir;
+        // Miras'ta seçenekler net serveti gösterir, Klasik ve Yıldırım'da nakit gösterilir.
         _winnerId = Engine.Rules.ShowsWealth
-            ? Engine.GetStandings().FirstOrDefault()?.PlayerId ?? 0
+            ? SuggestedStanding?.PlayerId ?? Engine.GetStandings().FirstOrDefault()?.PlayerId ?? 0
             : 0;
     }
 
@@ -394,6 +490,77 @@ else if (_showEnd)
         var result = Engine.ContinueAfterTie();
         _message = result.Message;
         _messageIsError = !result.Success;
+    }
+
+    private void TryStartAutoFinish()
+    {
+        if (_disposed || _savingFinish || State.PendingFinish is not { AutoFinish: true } finish)
+            return;
+
+        string key = $"{State.StartedAt.Ticks}:{finish.CompletedRound}:{string.Join(',', finish.WinnerIds)}";
+        if (_autoFinishKey == key)
+            return;
+
+        _autoFinishKey = key;
+        _ = AutoFinishModeSessionAsync(finish);
+    }
+
+    private void RetryAutoFinish()
+    {
+        _autoFinishKey = null;
+        TryStartAutoFinish();
+    }
+
+    /// <summary>
+    /// Miras hedefi tur sonunda karşılandı: kullanıcıdan "Tasfiye Et ve Bitir" tıklaması beklemez.
+    /// Duyuruyu önce ekrana koyar; ardından mevcut tasfiye + anı kaydı + JSON indirme + kutlama yürür.
+    /// </summary>
+    private async Task AutoFinishModeSessionAsync(ModeFinishSummary finish)
+    {
+        if (_savingFinish)
+            return;
+
+        _savingFinish = true;
+        _autoFinishError = null;
+        _autoFinishInProgress = finish;
+        StateHasChanged();
+        await Task.Yield();
+
+        try
+        {
+            // Duyuru basılırken geçiş geri alındıysa ya da oturum değiştiyse tasfiye etme.
+            if (_disposed || !State.IsSessionStarted || !ReferenceEquals(State.PendingFinish, finish))
+                return;
+
+            var memory = Engine.LiquidateAndEndSession();
+            if (memory is not null)
+                await SaveMemoryAndResetAsync(memory);
+        }
+        catch
+        {
+            if (!_disposed && State.IsSessionStarted)
+            {
+                if (State.PendingFinish is null)
+                {
+                    // Tasfiye uygulanmış ama sonraki beklenmeyen adım kesilmişse yarım tasfiye
+                    // edilmiş oyunu açık bırakma; oturumu kurulum ekranına kapat.
+                    Engine.PrepareNewSession();
+                }
+                else
+                {
+                    _autoFinishError = "Otomatik bitiş tamamlanamadı. Yeniden deneyin.";
+                    StateHasChanged();
+                }
+            }
+        }
+        finally
+        {
+            _savingFinish = false;
+            if (!State.IsSessionStarted || State.PendingFinish is null)
+                _autoFinishInProgress = null;
+            if (State.IsSessionStarted)
+                _autoFinishKey = null;
+        }
     }
 
     private async Task FinishModeSessionAsync()
@@ -440,8 +607,25 @@ else if (_showEnd)
 
         // Duyuru, oturum sıfırlanmadan ÖNCE yazılmalı: PrepareNewSession ekranı
         // kurulum ekranına çevirirken kurulum ekranı o an basılıyor.
-        Session.Announcement = $"Oturum anılara kaydedildi, anı dosyası indirildi. Geçmiş sekmesinde {History.Memories.Count} anı var.";
+        if (memory.WinnerAnnouncement is { Length: > 0 } winnerHeadline)
+        {
+            int topWealth = memory.FinalWealth?
+                .Where(w => memory.EffectiveWinnerIds.Contains(w.PlayerId))
+                .Select(w => (int?)w.NetWealth)
+                .FirstOrDefault() ?? 0;
+            Session.WinnerAnnouncement = winnerHeadline;
+            Session.Announcement =
+                $"{topWealth.ToString("N0")} TL net servet · Hedef {memory.State.TargetWealth.ToString("N0")} TL · " +
+                $"{memory.State.CurrentRound}. tur sonu. Oturum kazanan kaydıyla otomatik bitirilip anılara kaydedildi " +
+                $"({History.Memories.Count} anı); anı dosyası indirildi.";
+        }
+        else
+        {
+            Session.WinnerAnnouncement = null;
+            Session.Announcement = $"Oturum anılara kaydedildi, anı dosyası indirildi. Geçmiş sekmesinde {History.Memories.Count} anı var.";
+        }
 
+        // Kazanan bandını görünür alana kaydırma, bant DOM'a basıldığında SetupScreen.OnAfterRenderAsync yapar.
         Engine.PrepareNewSession();
         _tab = "gecmis";
     }
@@ -563,6 +747,7 @@ else if (_showEnd)
 
     public void Dispose()
     {
+        _disposed = true;
         Session.Changed -= OnSessionChanged;
         History.Changed -= OnHistoryChanged;
 

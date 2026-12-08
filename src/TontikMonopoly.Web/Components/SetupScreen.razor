@@ -1,6 +1,7 @@
 @implements IDisposable
 @inject GameSession Session
 @inject PhotoStore Photos
+@inject IJSRuntime JS
 
 <section class="setup">
     <header class="hero">
@@ -9,7 +10,17 @@
         <p class="lead">Tahta, piyon ve zar masada; para, tapu ve kira burada. Modu seçin, 2–6 oyuncu ekleyip oturumu başlatın.</p>
     </header>
 
-    @if (Session.Announcement is { Length: > 0 } announcement)
+    @if (Session.WinnerAnnouncement is { Length: > 0 } winnerHeadline)
+    {
+        <div class="message ok winner-announcement" role="status" aria-live="polite" data-winner-announcement="true">
+            <strong class="winner-announcement-title">@winnerHeadline</strong>
+            @if (Session.Announcement is { Length: > 0 } winnerDetail)
+            {
+                <span>@winnerDetail</span>
+            }
+        </div>
+    }
+    else if (Session.Announcement is { Length: > 0 } announcement)
     {
         <p class="message ok">@announcement</p>
     }
@@ -225,6 +236,7 @@
     private GameMode _mode = GameMode.Klasik;
     private int _targetRounds = GameData.YildirimDefaultRounds;
     private int _targetWealth = GameData.MirasDefaultTargetWealth;
+    private string? _revealedWinner;
     private bool _showTemplateEditor;
     private bool _templateCustomized;
     private string? _templateMessage;
@@ -264,6 +276,32 @@
             _targetWealth = Session.State.TargetWealth;
         StateHasChanged();
     });
+
+    /// <summary>
+    /// Miras otomatik bitişinde kullanıcı oyun içinde aşağı kaydırılmış olabilir: kazanan bandı
+    /// DOM'a gerçekten basıldıktan sonra sayfayı başa (kısa ekranda banda) bir kez getirir.
+    /// </summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Session.WinnerAnnouncement is not { Length: > 0 } headline)
+        {
+            _revealedWinner = null;
+            return;
+        }
+
+        if (_revealedWinner == headline)
+            return;
+
+        _revealedWinner = headline;
+        try
+        {
+            await JS.InvokeVoidAsync("tontik.revealTop");
+        }
+        catch
+        {
+            // Kaydırma desteklenmese de duyuru kurulum ekranının en üstünde yer alır.
+        }
+    }
 
     private void ApplyModeOptions()
     {
@@ -445,6 +483,7 @@
         }
 
         Session.Announcement = null;
+        Session.WinnerAnnouncement = null;
     }
 
     public void Dispose() => Session.Changed -= OnSessionChanged;

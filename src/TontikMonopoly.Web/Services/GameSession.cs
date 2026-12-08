@@ -39,6 +39,12 @@ public class GameSession
     public string? Announcement { get; set; }
 
     /// <summary>
+    /// Miras hedefi tur sonunda otomatik aşıldığında kurulum ekranında büyük başlık olarak
+    /// basılan duyuru ("X kazandı! Hedefe ulaştı"). Diğer bitişlerde null kalır.
+    /// </summary>
+    public string? WinnerAnnouncement { get; set; }
+
+    /// <summary>
     /// Depolama yazması başarısız olduğunda görünen uyarı. Eskiden hatalar sessizce yutuluyordu;
     /// kullanıcı işlemi yapıp cihazdan silinince kaybolacağını bilmiyordu. Boşsa uyarı basılmaz.
     /// </summary>

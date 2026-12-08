@@ -25,7 +25,7 @@ Tahta, piyonlar ve zar masada kalır; para, tapu, kira, kart ve oyun özeti Tont
 3. **2–6 oyuncu** ekleyin. İsterseniz her oyuncu için kamerayla fotoğraf çekin veya galeriden seçin (fotoğraf eklemezseniz ismin baş harfi kullanılır).
 4. **Oturumu Başlat**'a dokunun. Yıldırım ve Miras'ta **ilk sıradaki oyuncu bankacıdır** ve tur sayacını ilerletir.
 5. Oyun boyunca beş sekmeyi kullanın: **Oyuncular · Emlak · Kartlar · Günlük · Geçmiş**.
-6. Oyun bitince **Oturumu Bitir** deyin: özet Geçmiş'e kaydedilir ve o günün **anı dosyası (JSON)** cihazınıza indirilir. Bir kazanan seçildiyse 2–6 saniye arası rastgele gecikmeyle kısa bir konfeti ve kısık, kısa bir kutlama sesi çalar (“Kazanan yok” seçilirse kutlama yapılmaz).
+6. Oyun bitince **Oturumu Bitir** deyin: özet Geçmiş'e kaydedilir ve o günün **anı dosyası (JSON)** cihazınıza indirilir. **Miras'ta** hedefe ulaşılan turun sonunda kazanan otomatik ilan edilir ve oturum elle bitirmeye gerek kalmadan aynı şekilde kaydedilip kapanır. Bir kazanan belirlendiyse 2–6 saniye arası rastgele gecikmeyle kısa bir konfeti ve kısık, kısa bir kutlama sesi çalar (“Kazanan yok” seçilirse kutlama yapılmaz).
 
 ### Kendi Tontikopoly'nizi yapın
 
@@ -45,7 +45,7 @@ Kurulum ekranındaki **Tahta Şablonu** bölümünden **Tahtayı Özelleştir**'
 |---|---|---|---|
 | **Klasik** | Süre veya hedef baskısı olmadan standart oyun | Hedefsiz | Bankacı **Oturumu Bitir** ile kazananı seçtiğinde |
 | **Yıldırım** | Kısa ve tempolu oyun; herkes eşit sayıda oynar | **15 tur** (hazır: 10 / 15 / 20, serbest: 2–99) | Son turun ardından tüm varlıklar sayılır; **en yüksek net servet** kazanır |
-| **Miras** | Hedef servete ilk ulaşan değil, tur sonunda önde olan kazanır | **3.000 TL** net servet (hazır: 2.500 / 3.000 / 4.000, serbest: başlangıç + 100 TL'den 500.000 TL'ye kadar) | Hedef aşıldığı turun sonunda, hedefi geçenler arasında **en yüksek net servet** kazanır |
+| **Miras** | Hedef servete ilk ulaşan değil, tur sonunda önde olan kazanır | **3.000 TL** net servet (hazır: 2.500 / 3.000 / 4.000, serbest: başlangıç + 100 TL'den 500.000 TL'ye kadar) | Hedef aşıldığı turun sonunda, hedefi geçenler arasında **en yüksek net servet** otomatik kazanır (eşitlikte ortak kazanan) ve oturum kendiliğinden anılara kaydedilip biter |
 
 **Tur sayacı nasıl işler? (Yıldırım ve Miras)**
 - İlk sıradaki bankacı oyuncu Başlangıçtan geçtiğinde kendi kartındaki **“Başlangıç Geçişi +200 TL · Turu İlerlet”** (son turda **“· Turu Bitir”**) düğmesine basar. +200 TL eklenir ve tur bir artar.
@@ -57,7 +57,9 @@ Kurulum ekranındaki **Tahta Şablonu** bölümünden **Tahtayı Özelleştir**'
 - **Yıldırım:** Mülkler **%75**, ev/konaklar **%50** değerinde sayılır (oyundaki satış değeri).
 - **Miras:** Mülkler **%80**, ev/konaklar inşa bedelinin **%125'i** değerinde sayılır; böylece ev kurmak ödüllendirilir. Miras'ta Kamu Fonu'na mülk satışı da **%80**'dir. Sonsuz kur–sat kazancı olmaması için oyun içindeki ev/konak satış iadesi her modda **%50** kalır.
 - Hedef tur ortasında aşılsa bile Miras **tur sonuna kadar sürer**; son hamlede hedefin altına düşen oyuncu o tur kazanamaz.
-- **Eşitlik:** Tepede eşitlik varsa **“1 Tur Daha Devam”** (uzatmada her tur sonunda tek lider kazanır) veya **“Beraberlikle Bitir”** seçilebilir. Bitiş ekranında ve Geçmiş'te herkesin servet dökümü açık bir tabloyla gösterilir.
+- **Miras otomatik bitiş:** Bankacı turu kapattığında hedefe ulaşanlar arasında en yüksek net servet belirlenir; ekranda **“X kazandı! Hedefe ulaştı”** duyurusu çıkar, varlıklar tasfiye edilip oturum kazanan kaydıyla anılara eklenir, anı JSON'u indirilir ve konfeti + ses kutlaması başlar (elle bitirme tıklaması gerekmez). En yüksek net servette tam eşitlik varsa **“X & Y kazandı! Hedefe ulaştı”** ile ortak kazananlar kaydedilir. Sayfa bu sırada yenilenirse bekleyen karar `GameState` içinde korunduğu için kayıt kaldığı yerden tamamlanır.
+- **Yıldırım'da eşitlik:** Tepede eşitlik varsa **“1 Tur Daha Devam”** (uzatmada her tur sonunda tek lider kazanır) veya **“Beraberlikle Tasfiye Et ve Bitir”** seçilebilir. Bitiş ekranında ve Geçmiş'te herkesin servet dökümü açık bir tabloyla gösterilir.
+- **Elle bitirirken kazanan seçimi:** **Oturumu Bitir** penceresi Miras'ta her oyuncunun **net servetini** (yanında nakdiyle) gösterir ve en yüksek net servetli oyuncuyu **önerilen kazanan** olarak seçili getirir (eşitlikte nakit fazlası, sonra oturma sırası). **Klasik** ve **Yıldırım**'da seçenekler önceki gibi **nakit** bakiyesini gösterir; Klasik'te varsayılan “Kazanan yok”tur. Elle bitiş varlıkları tasfiye etmez.
 
 ### Monopoly kuralları (kısa ve sade)
 
@@ -123,7 +125,7 @@ Aşağıdaki ad ve tutarlar **varsayılan şablonun** değerleridir; şablonu ö
 3. Add **2–6 players**. Optionally take a camera photo or pick one from the gallery; otherwise an initial avatar is used.
 4. Tap **Oturumu Başlat** (Start Session). In Yıldırım and Miras, the **first player is the banker** who advances the round counter.
 5. Use the five tabs during play: **Oyuncular** (Players) · **Emlak** (Properties) · **Kartlar** (Cards) · **Günlük** (Log) · **Geçmiş** (Memories).
-6. When the game ends, tap **Oturumu Bitir** (End Session): the summary is saved to Memories and a **memory JSON file** downloads to your device. Once a winner is chosen, a short confetti burst and a brief, gentle celebration chime fire after a random 2–6 second delay (no celebration when “Kazanan yok” / no winner is selected).
+6. When the game ends, tap **Oturumu Bitir** (End Session): the summary is saved to Memories and a **memory JSON file** downloads to your device. In **Miras**, reaching the target at round end declares the winner and finishes/saves the session automatically with no manual end tap. Once a winner is determined, a short confetti burst and a brief, gentle celebration chime fire after a random 2–6 second delay (no celebration when “Kazanan yok” / no winner is selected).
 
 > **UI note:** The app interface is in Turkish; the button names above match what you see on screen.
 
@@ -145,7 +147,7 @@ Open **Tahta Şablonu → Tahtayı Özelleştir** (Board Template → Customize)
 |---|---|---|---|
 | **Klasik** (Classic) | Unhurried standard Monopoly | No limit | When the banker ends the session and picks a winner |
 | **Yıldırım** (Lightning) | Short, brisk game where everyone plays the same number of turns | **15 rounds** (presets: 10 / 15 / 20, custom: 2–99) | After the final round, all assets are valued and **highest net wealth** wins |
-| **Miras** (Inheritance) | Race toward a target net worth, checked at round end | **3,000 TL** net wealth (presets: 2,500 / 3,000 / 4,000, custom: starting money + 100 TL up to 500,000 TL) | At the end of a round, among players at or above target, **highest net wealth** wins |
+| **Miras** (Inheritance) | Race toward a target net worth, checked at round end | **3,000 TL** net wealth (presets: 2,500 / 3,000 / 4,000, custom: starting money + 100 TL up to 500,000 TL) | At the end of a round, among players at or above target, **highest net wealth** wins **automatically** (ties share the win) and the session is saved and closed without a manual finish tap |
 
 **How the round counter works (Yıldırım & Miras)**
 - When the banker (first player) passes Start, they tap **“Başlangıç Geçişi +200 TL · Turu İlerlet”** (**“· Turu Bitir”** on the closing round) on their own card. It adds +200 TL and advances the round by one.
@@ -157,7 +159,9 @@ Open **Tahta Şablonu → Tahtayı Özelleştir** (Board Template → Customize)
 - **Yıldırım:** Properties count at **75%** of price and houses/konaks at **50%** of build cost (standard in-game sale values).
 - **Miras:** Properties count at **80%** (selling to Kamu Fonu is also 80%) and each house/konak level counts at **125%** of build cost, rewarding development. Selling houses/konaks mid-game still refunds **50%** in every mode so build-and-sell loops cannot create unlimited money.
 - Reaching the target mid-round in Miras does not stop play immediately; the current round finishes first, and anyone who drops below target before round end does not qualify that round.
-- **Ties:** Choose **“1 Tur Daha Devam”** (play one more round; in overtime, a single leader at any round end wins) or end in a shared win. A transparent breakdown table is shown at finish and kept in Memories.
+- **Miras automatic finish:** When the banker closes a round in which the target is met, the app shows **“X kazandı! Hedefe ulaştı”** (X won! Target reached), liquidates assets to net wealth, records the winner in Memories, downloads the memory JSON, and starts the existing confetti + chime celebration—no manual settlement click. An exact tie at the top among qualifiers finishes automatically as shared winners (**“X & Y kazandı! Hedefe ulaştı”**). If the page reloads before saving completes, the pending decision stored in `GameState` resumes automatically.
+- **Ties in Yıldırım:** Choose **“1 Tur Daha Devam”** (play one more round; in overtime, a single leader at any round end wins) or **“Beraberlikle Tasfiye Et ve Bitir”** to end in a shared win. A transparent breakdown table is shown at finish and kept in Memories.
+- **Manual winner picker:** **Oturumu Bitir** lists each player's **Miras net wealth** (with their balance alongside) and preselects the highest-net-wealth player as the suggested winner (ties broken by balance, then seat order). **Klasik** and **Yıldırım** keep showing **current TL balances** as before; Klasik defaults to no winner. Manual ending does not liquidate assets.
 
 ### Monopoly rules (quick reference)
 

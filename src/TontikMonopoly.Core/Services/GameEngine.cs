@@ -135,6 +135,10 @@ public class GameEngine
         if (State.TargetWealth < MirasMinTargetWealth || State.TargetWealth > GameData.MirasMaxTargetWealth)
             State.TargetWealth = Math.Clamp(GameData.MirasDefaultTargetWealth, MirasMinTargetWealth, GameData.MirasMaxTargetWealth);
 
+        // Bu özellikten önce kaydedilmiş Miras tur-sonu bekleyişleri de otomatik bitişe yükselir.
+        if (Rules.HasWealthTarget && State.PendingFinish is { } mirasFinish)
+            mirasFinish.AutoFinish = true;
+
         RebuildOwnedProperties();
         RecalculateLogCounter();
         _undoStack.Clear();
@@ -273,14 +277,24 @@ public class GameEngine
     public SessionMemory EndSession(int? winnerId)
     {
         var ids = winnerId is int id && GetPlayer(id) is not null ? new List<int> { id } : new List<int>();
-        return EndSessionInternal(ids, null);
+        return EndSessionInternal(ids, null, null);
     }
 
-    private SessionMemory EndSessionInternal(List<int> winnerIds, List<WealthBreakdown>? finalWealth)
+    private string ManualEndAmount(Player player) =>
+        Rules.HasWealthTarget
+            ? $"{GetWealth(player.Id).NetWealth:N0} TL net servet, {player.Balance:N0} TL nakit"
+            : $"{player.Balance:N0} TL";
+
+    private SessionMemory EndSessionInternal(
+        List<int> winnerIds,
+        List<WealthBreakdown>? finalWealth,
+        string? winnerAnnouncement)
     {
         var winners = State.Players.Where(p => winnerIds.Contains(p.Id)).ToList();
         string description;
         string winnerName;
+        string Amount(Player player) =>
+            finalWealth is null ? ManualEndAmount(player) : $"{player.Balance:N0} TL";
 
         if (winners.Count == 0)
         {
@@ -290,12 +304,17 @@ public class GameEngine
         else if (winners.Count == 1)
         {
             winnerName = winners[0].Name;
-            description = $"Oturum bitirildi. Kazanan: {winnerName} ({winners[0].Balance:N0} TL).";
+            description = $"Oturum bitirildi. Kazanan: {winnerName} ({Amount(winners[0])}).";
+            if (!string.IsNullOrWhiteSpace(winnerAnnouncement))
+                description += $" {winnerAnnouncement}.";
         }
         else
         {
             winnerName = string.Join(" & ", winners.Select(w => w.Name)) + " (Beraberlik)";
-            description = $"Oturum berabere bitirildi. Kazananlar: {string.Join(", ", winners.Select(w => $"{w.Name} ({w.Balance:N0} TL)"))}.";
+            string amounts = string.Join(", ", winners.Select(w => $"{w.Name} ({Amount(w)})"));
+            description = $"Oturum berabere bitirildi. Kazananlar: {amounts}.";
+            if (!string.IsNullOrWhiteSpace(winnerAnnouncement))
+                description += $" {winnerAnnouncement}.";
         }
 
         AddLog(GameActionType.SessionEnd, winners.Count == 1 ? winners[0].Id : -1, description);
@@ -309,6 +328,7 @@ public class GameEngine
             WinnerName = winnerName,
             WinnerIds = winnerIds.ToList(),
             FinalWealth = finalWealth,
+            WinnerAnnouncement = winnerAnnouncement,
             State = GameSerializer.Clone(State)
         };
     }
@@ -384,7 +404,7 @@ public class GameEngine
 
     /// <summary>
     /// Başlangıçtan geçiş (tutar şablondaki PassStartBonus'tan; varsayılan +200 TL). Modlu oyunda bankacının (ilk oyuncunun) geçişi turu
-    /// ilerletir; son turda Yıldırım'ı, hedef aşıldıysa Miras'ı tasfiye aşamasına taşır.
+    /// ilerletir; son turda Yıldırım'ı tasfiye onayına, hedef aşıldıysa Miras'ı otomatik kazanan bitişine taşır.
     /// </summary>
     public OperationResult PassStart(int playerId)
     {
@@ -414,7 +434,7 @@ public class GameEngine
 
     public OperationResult ContinueAfterTie()
     {
-        if (State.PendingFinish is not { IsTie: true })
+        if (State.PendingFinish is not { IsTie: true, AutoFinish: false })
             return OperationResult.Fail("Uzatılacak bir eşitlik yok.");
 
         PushUndo($"Eşitlik: {State.CurrentRound + 1}. tura uzatma");
@@ -470,10 +490,13 @@ public class GameEngine
         string winnerText = string.Join(", ", standings
             .Where(s => finish.WinnerIds.Contains(s.PlayerId))
             .Select(s => $"{s.PlayerName} ({s.NetWealth:N0} TL)"));
-        string outcome = finish.IsTie ? $"Beraberlik: {winnerText}." : $"Kazanan: {winnerText}.";
+        string? announcement = finish.AutoFinish ? finish.TargetWinAnnouncement : null;
+        string outcome = announcement is not null
+            ? $"{announcement} Net servet: {winnerText}."
+            : finish.IsTie ? $"Beraberlik: {winnerText}." : $"Kazanan: {winnerText}.";
         AddLog(GameActionType.ModeFinished, -1, $"{Rules.Name} tamamlandı. {finish.Reason} {outcome}");
 
-        return EndSessionInternal(finish.WinnerIds, standings);
+        return EndSessionInternal(finish.WinnerIds, standings, announcement);
     }
 
     /// <summary>Bankacı Başlangıçtan geçti: mevcut tur bitti. Ya yeni turu açar ya bitişi hesaplar.</summary>
@@ -506,7 +529,11 @@ public class GameEngine
                 : $"{completed}. uzatma turu tamamlandı.";
 
         OpenFinish(reason, completed, standings, eligible);
-        return State.PendingFinish!.IsTie
+        var finish = State.PendingFinish!;
+        if (finish.AutoFinish)
+            return $" {completed}. tur bitti. {finish.TargetWinAnnouncement} ({finish.TopWealth:N0} TL net servet).";
+
+        return finish.IsTie
             ? $" {completed}. tur bitti; tepede eşitlik var."
             : $" {completed}. tur bitti; kazanan belirlendi.";
     }
@@ -519,7 +546,8 @@ public class GameEngine
             Reason = reason,
             CompletedRound = completedRound,
             WinnerIds = eligible.Where(s => s.NetWealth == topWealth).Select(s => s.PlayerId).ToList(),
-            Standings = standings
+            Standings = standings,
+            AutoFinish = Rules.HasWealthTarget
         };
     }
 
