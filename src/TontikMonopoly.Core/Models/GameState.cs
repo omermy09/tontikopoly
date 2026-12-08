@@ -32,7 +32,10 @@ public class GameState
     /// <summary>Eşitlikte "Devam" denildikten sonra true; her tur sonunda tek lider kazanır.</summary>
     public bool IsOvertime { get; set; }
 
-    /// <summary>Tur sonunda mod bittiğinde tasfiye öncesi bekleyen döküm ve kazanan(lar).</summary>
+    /// <summary>
+    /// Tur sonunda mod bittiğinde tasfiye öncesi döküm ve kazanan(lar). Yıldırım onay/uzatma bekler;
+    /// Miras'ta AutoFinish=true olur ve arayüz elle onay almadan tasfiye + anı kaydını tamamlar.
+    /// </summary>
     public ModeFinishSummary? PendingFinish { get; set; }
 
     public bool IsSessionStarted { get; set; }

@@ -9,7 +9,17 @@
         <p class="lead">Tahta, piyon ve zar masada; para, tapu ve kira burada. Modu seçin, 2–6 oyuncu ekleyip oturumu başlatın.</p>
     </header>
 
-    @if (Session.Announcement is { Length: > 0 } announcement)
+    @if (Session.WinnerAnnouncement is { Length: > 0 } winnerHeadline)
+    {
+        <div class="message ok winner-announcement" role="status" aria-live="polite" data-winner-announcement="true">
+            <strong class="winner-announcement-title">@winnerHeadline</strong>
+            @if (Session.Announcement is { Length: > 0 } winnerDetail)
+            {
+                <span>@winnerDetail</span>
+            }
+        </div>
+    }
+    else if (Session.Announcement is { Length: > 0 } announcement)
     {
         <p class="message ok">@announcement</p>
     }
@@ -445,6 +455,7 @@
         }
 
         Session.Announcement = null;
+        Session.WinnerAnnouncement = null;
     }
 
     public void Dispose() => Session.Changed -= OnSessionChanged;

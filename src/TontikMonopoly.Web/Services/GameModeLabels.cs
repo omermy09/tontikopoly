@@ -18,7 +18,8 @@ public static class GameModeLabels
             "(%75 mülk, %50 ev/konak) tasfiye edilir ve en yüksek net servet kazanır.",
         GameMode.Miras =>
             "Hedef net servete ulaşan olsa bile oyun tur sonuna kadar sürer. Mülkler %80, ev/konaklar " +
-            "inşa bedelinin %125'i değerinde sayılır; tur sonunda hedefi geçenler arasında en yüksek servet kazanır.",
+            "inşa bedelinin %125'i değerinde sayılır; tur sonunda hedefi geçenler arasında en yüksek net servet " +
+            "otomatik kazanan ilan edilir (eşitlikte ortak kazanan) ve oturum anılara kaydedilir.",
         _ => "Süre veya servet hedefi yok. Klasik Monopoly kurallarıyla bankacı bitirene kadar oynanır."
     };
 

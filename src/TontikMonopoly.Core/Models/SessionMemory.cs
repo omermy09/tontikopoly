@@ -21,6 +21,12 @@ public class SessionMemory
     /// <summary>Yıldırım/Miras tasfiye dökümü (varsa). Klasik manuel bitişte boştur.</summary>
     public List<WealthBreakdown>? FinalWealth { get; set; }
 
+    /// <summary>
+    /// Miras otomatik hedef bitişindeki duyuru ("X kazandı! Hedefe ulaştı"; eşit liderlikte "X &amp; Y ...").
+    /// Diğer bitişlerde ve eski kayıtlarda null kalır.
+    /// </summary>
+    public string? WinnerAnnouncement { get; set; }
+
     public GameState State { get; set; } = new();
     public Dictionary<int, string> Photos { get; set; } = new();
 

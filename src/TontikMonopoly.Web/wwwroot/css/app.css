@@ -1120,6 +1120,33 @@ select.text-input {
     border-color: color-mix(in srgb, var(--money) 32%, transparent);
 }
 
+.winner-announcement {
+    display: grid;
+    gap: 4px;
+    padding: 14px 16px;
+    border-width: 2px;
+    border-radius: 16px;
+}
+
+.winner-announcement-title,
+.winner-headline {
+    color: var(--money);
+    font-size: clamp(1.1rem, 3.5vw, 1.45rem);
+    font-weight: 800;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.winner-announcement span {
+    color: var(--ink);
+    font-weight: 500;
+    font-size: .84rem;
+}
+
+.end-winner-hint {
+    margin: 8px 0 0;
+}
+
 .message.error {
     color: var(--danger);
     background: color-mix(in srgb, var(--danger) 9%, var(--panel));

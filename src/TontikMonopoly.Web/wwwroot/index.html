@@ -463,6 +463,14 @@
                     }, delayMs);
                     return delayMs;
                 },
+                // Otomatik Miras bitişinde kurulum ekranı açıldığında kazanan duyurusu kaydırma
+                // konumundan bağımsız görünsün diye sayfayı başa alır.
+                revealTop: () => {
+                    window.scrollTo(0, 0);
+                    const banner = document.querySelector(".winner-announcement");
+                    if (banner)
+                        banner.scrollIntoView({ block: "start" });
+                },
                 download: (filename, text) => {
                     const blob = new Blob([text], { type: "application/json;charset=utf-8" });
                     const url = URL.createObjectURL(blob);
