@@ -1092,628 +1092,627 @@ jobs:
           }
           JS_REG
           cat > /tmp/v-e2e/items2to7.mjs <<'JS_M27'
-import { chromium } from 'playwright-core';
-import fs from 'node:fs';
+          import { chromium } from 'playwright-core';
+          import fs from 'node:fs';
 
-const BASE = 'http://127.0.0.1:5217/tontikopoly/';
-const expectedAssets = JSON.parse(fs.readFileSync('/tmp/v-e2e/expected-assets.json', 'utf8'));
-let passed = 0, failed = 0;
-const consoleErrors = [];
-const httpErrors = new Set();
-const tr = new Intl.NumberFormat('tr-TR');
-const digits = s => parseInt(String(s ?? '').replace(/[^0-9-]/g, '').replace(/(?!^)-/g, ''), 10);
-const tl = n => tr.format(n) + ' TL';
-const check = (ok, name, detail = '') => {
-  if (ok) { passed++; console.log('PASS', name); }
-  else { failed++; console.log(`::error::M2-7 FAIL: ${name} ${detail}`); }
-};
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+          const BASE = 'http://127.0.0.1:5217/tontikopoly/';
+          const expectedAssets = JSON.parse(fs.readFileSync('/tmp/v-e2e/expected-assets.json', 'utf8'));
+          let passed = 0, failed = 0;
+          const consoleErrors = [];
+          const httpErrors = new Set();
+          const tr = new Intl.NumberFormat('tr-TR');
+          const digits = s => parseInt(String(s ?? '').replace(/[^0-9-]/g, '').replace(/(?!^)-/g, ''), 10);
+          const tl = n => tr.format(n) + ' TL';
+          const check = (ok, name, detail = '') => {
+            if (ok) { passed++; console.log('PASS', name); }
+            else { failed++; console.log(`::error::M2-7 FAIL: ${name} ${detail}`); }
+          };
+          const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME_BIN,
-  headless: true,
-  args: ['--no-sandbox', '--disable-dev-shm-usage']
-});
-// Bilerek en-US tarayıcı + varsayılan otomatik-ses ilkesi: uygulama kendi tr-TR kültürünü
-// ve gerçek kullanıcı hareketiyle ses açmayı kanıtlamalı.
-const context = await browser.newContext({
-  viewport: { width: 1280, height: 900 },
-  acceptDownloads: true,
-  locale: 'en-US',
-  colorScheme: 'light'
-});
-await context.addInitScript(() => {
-  const probe = { timeouts: [], oscStarts: [], gains: [], confettiSeenAt: [], confettiGoneAt: [] };
-  window.__probe = probe;
-  const nativeSetTimeout = window.setTimeout.bind(window);
-  window.setTimeout = (fn, ms, ...args) => {
-    if (typeof ms === 'number' && ms >= 2000 && ms <= 6000)
-      probe.timeouts.push({ ms, at: performance.now() });
-    return nativeSetTimeout(fn, ms, ...args);
-  };
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (AC) {
-    const origOsc = AC.prototype.createOscillator;
-    AC.prototype.createOscillator = function () {
-      const osc = origOsc.call(this);
-      const origStart = osc.start.bind(osc);
-      osc.start = when => {
-        probe.oscStarts.push({ when, at: performance.now() });
-        return origStart(when);
-      };
-      return osc;
-    };
-    const origGain = AC.prototype.createGain;
-    AC.prototype.createGain = function () {
-      const g = origGain.call(this);
-      const origSet = g.gain.setValueAtTime.bind(g.gain);
-      g.gain.setValueAtTime = (v, t) => { probe.gains.push(v); return origSet(v, t); };
-      return g;
-    };
-  }
-  new MutationObserver(muts => {
-    for (const m of muts) {
-      m.addedNodes.forEach(n => { if (n && n.classList && n.classList.contains('tontik-confetti')) probe.confettiSeenAt.push(performance.now()); });
-      m.removedNodes.forEach(n => { if (n && n.classList && n.classList.contains('tontik-confetti')) probe.confettiGoneAt.push(performance.now()); });
-    }
-  }).observe(document, { childList: true, subtree: true });
-});
+          const browser = await chromium.launch({
+            executablePath: process.env.CHROME_BIN,
+            headless: true,
+            args: ['--no-sandbox', '--disable-dev-shm-usage']
+          });
+          // Bilerek en-US tarayıcı + varsayılan otomatik-ses ilkesi: uygulama kendi tr-TR kültürünü
+          // ve gerçek kullanıcı hareketiyle ses açmayı kanıtlamalı.
+          const context = await browser.newContext({
+            viewport: { width: 1280, height: 900 },
+            acceptDownloads: true,
+            locale: 'en-US',
+            colorScheme: 'light'
+          });
+          await context.addInitScript(() => {
+            const probe = { timeouts: [], oscStarts: [], gains: [], confettiSeenAt: [], confettiGoneAt: [] };
+            window.__probe = probe;
+            const nativeSetTimeout = window.setTimeout.bind(window);
+            window.setTimeout = (fn, ms, ...args) => {
+              if (typeof ms === 'number' && ms >= 2000 && ms <= 6000)
+                probe.timeouts.push({ ms, at: performance.now() });
+              return nativeSetTimeout(fn, ms, ...args);
+            };
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) {
+              const origOsc = AC.prototype.createOscillator;
+              AC.prototype.createOscillator = function () {
+                const osc = origOsc.call(this);
+                const origStart = osc.start.bind(osc);
+                osc.start = when => {
+                  probe.oscStarts.push({ when, at: performance.now() });
+                  return origStart(when);
+                };
+                return osc;
+              };
+              const origGain = AC.prototype.createGain;
+              AC.prototype.createGain = function () {
+                const g = origGain.call(this);
+                const origSet = g.gain.setValueAtTime.bind(g.gain);
+                g.gain.setValueAtTime = (v, t) => { probe.gains.push(v); return origSet(v, t); };
+                return g;
+              };
+            }
+            new MutationObserver(muts => {
+              for (const m of muts) {
+                m.addedNodes.forEach(n => { if (n && n.classList && n.classList.contains('tontik-confetti')) probe.confettiSeenAt.push(performance.now()); });
+                m.removedNodes.forEach(n => { if (n && n.classList && n.classList.contains('tontik-confetti')) probe.confettiGoneAt.push(performance.now()); });
+              }
+            }).observe(document, { childList: true, subtree: true });
+          });
 
-const page = await context.newPage();
-page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
-page.on('pageerror', e => consoleErrors.push('pageerror: ' + e.message));
-page.on('response', r => { if (r.status() >= 400) httpErrors.add(r.status() + ' ' + r.url()); });
-page.on('dialog', d => d.accept());
+          const page = await context.newPage();
+          page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+          page.on('pageerror', e => consoleErrors.push('pageerror: ' + e.message));
+          page.on('response', r => { if (r.status() >= 400) httpErrors.add(r.status() + ' ' + r.url()); });
+          page.on('dialog', d => d.accept());
 
-async function setField(loc, value) {
-  await loc.scrollIntoViewIfNeeded();
-  await loc.fill(String(value));
-  await loc.evaluate(el => el.blur());
-  await page.waitForTimeout(100);
-}
-async function waitSetup() {
-  await page.waitForSelector('button:has-text("Oturumu Başlat")', { timeout: 60000 });
-  await page.waitForFunction(() => !document.querySelector('.boot'));
-  await page.waitForTimeout(250);
-}
-async function closeBackupIfAny() {
-  const btn = page.locator('.backup-alert button:has-text("Kapat")');
-  if (await btn.count()) { await btn.click(); await page.waitForTimeout(80); }
-}
-async function addPlayers() {
-  for (const name of ['Ayşe', 'Mert']) {
-    if (await page.locator('.setup-player').count() >= (name === 'Ayşe' ? 1 : 2)) continue;
-    const before = await page.locator('.setup-player').count();
-    await page.locator('.add-player input').fill(name);
-    await page.locator('.add-player button[type="submit"]').click();
-    await page.waitForFunction(n => document.querySelectorAll('.setup-player').length === n, before + 1);
-  }
-}
-async function startKlasik() {
-  await waitSetup();
-  const klasik = page.locator('.mode-option', { hasText: 'Klasik' });
-  if (await klasik.count()) await klasik.click();
-  await addPlayers();
-  await page.locator('.start-btn').click();
-  await page.waitForSelector('.game-header .board-wealth-panel, .game-header');
-  await page.waitForSelector('.board-wealth-table tbody tr');
-  await closeBackupIfAny();
-  await page.waitForTimeout(150);
-}
-async function tab(name) {
-  await page.locator('.tab-nav[aria-label="Bölümler"] .tab-btn', { hasText: name }).first().click();
-  await page.waitForTimeout(160);
-}
-async function readBoardRows() {
-  return page.locator('.board-wealth-table tbody tr').evaluateAll(rows => rows.map(trEl => {
-    const tds = trEl.querySelectorAll('td');
-    return {
-      id: Number(trEl.dataset.playerId),
-      name: (tds[0].querySelector('strong')?.textContent || '').trim(),
-      nakitText: (tds[1].textContent || '').trim(),
-      mulkText: (tds[2].textContent || '').trim(),
-      toplamText: (tds[3].textContent || '').trim(),
-      leader: trEl.classList.contains('leader')
-    };
-  }));
-}
-async function emlakHeader() {
-  return ((await page.locator('.props-panel .panel-head .muted.small').textContent()) || '').trim();
-}
-async function openGroupProp(groupIndex, propIndex) {
-  await page.locator('.props-panel .group').nth(groupIndex).locator('.prop-button').nth(propIndex).click();
-  await page.waitForSelector('.overlay .modal');
-  return page.locator('.overlay .modal');
-}
-async function closeProp(modal) {
-  await modal.locator('button[aria-label="Kapat"]').click();
-  await page.waitForSelector('.overlay', { state: 'detached' });
-  await page.waitForTimeout(100);
-}
-async function assignInModal(modal, playerValue, charge = false) {
-  await modal.locator('select').first().selectOption(String(playerValue));
-  const cb = modal.locator('input[type="checkbox"]');
-  if (charge) await cb.check(); else await cb.uncheck();
-  await modal.locator('button:has-text("Ata")').click();
-  await page.waitForTimeout(160);
-}
-async function bankAdjust(playerValue, amount, note) {
-  await tab('Oyuncular');
-  const panel = page.locator('.panel', { hasText: 'Bakiye İşlemi' }).first();
-  await panel.locator('select').selectOption(String(playerValue));
-  await setField(panel.locator('input[type="number"]'), amount);
-  await panel.locator('input[maxlength="80"]').fill(note);
-  await panel.locator('button:has-text("Uygula")').click();
-  await page.waitForTimeout(180);
-}
-async function themeSnapshot() {
-  return page.evaluate(() => ({
-    attr: document.documentElement.getAttribute('data-theme'),
-    saved: localStorage.getItem('tontik-theme'),
-    bg: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
-    pressed: document.querySelector('.theme-toggle')?.getAttribute('aria-pressed') ?? null,
-    label: document.querySelector('.theme-toggle')?.getAttribute('aria-label') ?? null
-  }));
-}
-async function probeCounts() {
-  return page.evaluate(() => ({
-    timeouts: window.__probe.timeouts.length,
-    seen: window.__probe.confettiSeenAt.length,
-    gone: window.__probe.confettiGoneAt.length,
-    osc: window.__probe.oscStarts.length,
-    gains: window.__probe.gains.length
-  }));
-}
-async function verifyCelebration(before, tag) {
-  await page.waitForFunction(n => window.__probe.confettiSeenAt.length > n, before.seen, { timeout: 8000 });
-  await page.waitForTimeout(150);
-  const data = await page.evaluate(b => ({
-    timeouts: window.__probe.timeouts.slice(b.timeouts),
-    seenAt: window.__probe.confettiSeenAt[b.seen],
-    osc: window.__probe.oscStarts.slice(b.osc),
-    gains: window.__probe.gains.slice(b.gains)
-  }), before);
-  const matched = data.timeouts.find(t => Math.abs((t.at + t.ms) - data.seenAt) < 500);
-  check(Boolean(matched) && matched.ms >= 2000 && matched.ms <= 6000,
-    `M7 (${tag}): zamanlayıcı 2.000–6.000 ms aralığında`,
-    JSON.stringify({ timeouts: data.timeouts, seenAt: data.seenAt }));
-  if (matched) {
-    const actual = data.seenAt - matched.at;
-    check(actual >= matched.ms - 30 && actual <= matched.ms + 500,
-      `M7 (${tag}): konfeti gerçek gecikmeyle (${Math.round(actual)} ms / plan ${matched.ms} ms)`);
-  }
-  check(data.osc.length >= 4, `M7 (${tag}): WebAudio ezgi notaları çalındı (${data.osc.length} osilatör)`);
-  check(data.gains.some(g => g > 0 && g <= 0.1) && data.gains.every(g => g <= 0.1),
-    `M7 (${tag}): ses kazancı kısık (<= 0,10)`, JSON.stringify(data.gains));
-  if (data.osc.length >= 2) {
-    const spanMs = (data.osc[data.osc.length - 1].when - data.osc[0].when) * 1000;
-    check(spanMs <= 600, `M7 (${tag}): ezgi kısa arpej (~${Math.round(spanMs + 450)} ms)`);
-    check(Math.abs(data.osc[0].at - data.seenAt) < 450, `M7 (${tag}): ses konfetiyle aynı anda`);
-  }
-  await page.waitForFunction(n => window.__probe.confettiGoneAt.length > n, before.gone, { timeout: 5500 });
-  const life = await page.evaluate(b => window.__probe.confettiGoneAt[b.gone] - window.__probe.confettiSeenAt[b.seen], before);
-  check(life >= 800 && life <= 4500 && await page.locator('canvas.tontik-confetti').count() === 0,
-    `M7 (${tag}): konfeti kendini temizledi (${Math.round(life)} ms)`);
-}
+          async function setField(loc, value) {
+            await loc.scrollIntoViewIfNeeded();
+            await loc.fill(String(value));
+            await loc.evaluate(el => el.blur());
+            await page.waitForTimeout(100);
+          }
+          async function waitSetup() {
+            await page.waitForSelector('button:has-text("Oturumu Başlat")', { timeout: 60000 });
+            await page.waitForFunction(() => !document.querySelector('.boot'));
+            await page.waitForTimeout(250);
+          }
+          async function closeBackupIfAny() {
+            const btn = page.locator('.backup-alert button:has-text("Kapat")');
+            if (await btn.count()) { await btn.click(); await page.waitForTimeout(80); }
+          }
+          async function addPlayers() {
+            for (const name of ['Ayşe', 'Mert']) {
+              if (await page.locator('.setup-player').count() >= (name === 'Ayşe' ? 1 : 2)) continue;
+              const before = await page.locator('.setup-player').count();
+              await page.locator('.add-player input').fill(name);
+              await page.locator('.add-player button[type="submit"]').click();
+              await page.waitForFunction(n => document.querySelectorAll('.setup-player').length === n, before + 1);
+            }
+          }
+          async function startKlasik() {
+            await waitSetup();
+            const klasik = page.locator('.mode-option', { hasText: 'Klasik' });
+            if (await klasik.count()) await klasik.click();
+            await addPlayers();
+            await page.locator('.start-btn').click();
+            await page.waitForSelector('.game-header .board-wealth-panel, .game-header');
+            await page.waitForSelector('.board-wealth-table tbody tr');
+            await closeBackupIfAny();
+            await page.waitForTimeout(150);
+          }
+          async function tab(name) {
+            await page.locator('.tab-nav[aria-label="Bölümler"] .tab-btn', { hasText: name }).first().click();
+            await page.waitForTimeout(160);
+          }
+          async function readBoardRows() {
+            return page.locator('.board-wealth-table tbody tr').evaluateAll(rows => rows.map(trEl => {
+              const tds = trEl.querySelectorAll('td');
+              return {
+                id: Number(trEl.dataset.playerId),
+                name: (tds[0].querySelector('strong')?.textContent || '').trim(),
+                nakitText: (tds[1].textContent || '').trim(),
+                mulkText: (tds[2].textContent || '').trim(),
+                toplamText: (tds[3].textContent || '').trim(),
+                leader: trEl.classList.contains('leader')
+              };
+            }));
+          }
+          async function emlakHeader() {
+            return ((await page.locator('.props-panel .panel-head .muted.small').textContent()) || '').trim();
+          }
+          async function openGroupProp(groupIndex, propIndex) {
+            await page.locator('.props-panel .group').nth(groupIndex).locator('.prop-button').nth(propIndex).click();
+            await page.waitForSelector('.overlay .modal');
+            return page.locator('.overlay .modal');
+          }
+          async function closeProp(modal) {
+            await modal.locator('button[aria-label="Kapat"]').click();
+            await page.waitForSelector('.overlay', { state: 'detached' });
+            await page.waitForTimeout(100);
+          }
+          async function assignInModal(modal, playerValue, charge = false) {
+            await modal.locator('select').first().selectOption(String(playerValue));
+            const cb = modal.locator('input[type="checkbox"]');
+            if (charge) await cb.check(); else await cb.uncheck();
+            await modal.locator('button:has-text("Ata")').click();
+            await page.waitForTimeout(160);
+          }
+          async function bankAdjust(playerValue, amount, note) {
+            await tab('Oyuncular');
+            const panel = page.locator('.panel', { hasText: 'Bakiye İşlemi' }).first();
+            await panel.locator('select').selectOption(String(playerValue));
+            await setField(panel.locator('input[type="number"]'), amount);
+            await panel.locator('input[maxlength="80"]').fill(note);
+            await panel.locator('button:has-text("Uygula")').click();
+            await page.waitForTimeout(180);
+          }
+          async function themeSnapshot() {
+            return page.evaluate(() => ({
+              attr: document.documentElement.getAttribute('data-theme'),
+              saved: localStorage.getItem('tontik-theme'),
+              bg: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
+              pressed: document.querySelector('.theme-toggle')?.getAttribute('aria-pressed') ?? null,
+              label: document.querySelector('.theme-toggle')?.getAttribute('aria-label') ?? null
+            }));
+          }
+          async function probeCounts() {
+            return page.evaluate(() => ({
+              timeouts: window.__probe.timeouts.length,
+              seen: window.__probe.confettiSeenAt.length,
+              gone: window.__probe.confettiGoneAt.length,
+              osc: window.__probe.oscStarts.length,
+              gains: window.__probe.gains.length
+            }));
+          }
+          async function verifyCelebration(before, tag) {
+            await page.waitForFunction(n => window.__probe.confettiSeenAt.length > n, before.seen, { timeout: 8000 });
+            await page.waitForTimeout(150);
+            const data = await page.evaluate(b => ({
+              timeouts: window.__probe.timeouts.slice(b.timeouts),
+              seenAt: window.__probe.confettiSeenAt[b.seen],
+              osc: window.__probe.oscStarts.slice(b.osc),
+              gains: window.__probe.gains.slice(b.gains)
+            }), before);
+            const matched = data.timeouts.find(t => Math.abs((t.at + t.ms) - data.seenAt) < 500);
+            check(Boolean(matched) && matched.ms >= 2000 && matched.ms <= 6000,
+              `M7 (${tag}): zamanlayıcı 2.000–6.000 ms aralığında`,
+              JSON.stringify({ timeouts: data.timeouts, seenAt: data.seenAt }));
+            if (matched) {
+              const actual = data.seenAt - matched.at;
+              check(actual >= matched.ms - 30 && actual <= matched.ms + 500,
+                `M7 (${tag}): konfeti gerçek gecikmeyle (${Math.round(actual)} ms / plan ${matched.ms} ms)`);
+            }
+            check(data.osc.length >= 4, `M7 (${tag}): WebAudio ezgi notaları çalındı (${data.osc.length} osilatör)`);
+            check(data.gains.some(g => g > 0 && g <= 0.1) && data.gains.every(g => g <= 0.1),
+              `M7 (${tag}): ses kazancı kısık (<= 0,10)`, JSON.stringify(data.gains));
+            if (data.osc.length >= 2) {
+              const spanMs = (data.osc[data.osc.length - 1].when - data.osc[0].when) * 1000;
+              check(spanMs <= 600, `M7 (${tag}): ezgi kısa arpej (~${Math.round(spanMs + 450)} ms)`);
+              check(Math.abs(data.osc[0].at - data.seenAt) < 450, `M7 (${tag}): ses konfetiyle aynı anda`);
+            }
+            await page.waitForFunction(n => window.__probe.confettiGoneAt.length > n, before.gone, { timeout: 5500 });
+            const life = await page.evaluate(b => window.__probe.confettiGoneAt[b.gone] - window.__probe.confettiSeenAt[b.seen], before);
+            check(life >= 800 && life <= 4500 && await page.locator('canvas.tontik-confetti').count() === 0,
+              `M7 (${tag}): konfeti kendini temizledi (${Math.round(life)} ms)`);
+          }
 
-try {
-  await page.goto(BASE, { waitUntil: 'domcontentloaded' });
-  await waitSetup();
+          try {
+            await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+            await waitSetup();
 
-  // ---------- MADDE 2: tr-TR (en-US tarayıcıda) ----------
-  await page.locator('.mode-option', { hasText: 'Miras' }).click();
-  await page.waitForTimeout(120);
-  const presets = (await page.locator('.preset-row button').allInnerTexts()).map(s => s.trim());
-  check(['2.500 TL', '3.000 TL', '4.000 TL'].every(x => presets.includes(x)), 'M2: Miras hazır hedefleri 2.500 / 3.000 / 4.000 TL', JSON.stringify(presets));
-  await page.locator('.mode-option', { hasText: 'Klasik' }).click();
-  await page.waitForTimeout(100);
+            // ---------- MADDE 2: tr-TR (en-US tarayıcıda) ----------
+            await page.locator('.mode-option', { hasText: 'Miras' }).click();
+            await page.waitForTimeout(120);
+            const presets = (await page.locator('.preset-row button').allInnerTexts()).map(s => s.trim());
+            check(['2.500 TL', '3.000 TL', '4.000 TL'].every(x => presets.includes(x)), 'M2: Miras hazır hedefleri 2.500 / 3.000 / 4.000 TL', JSON.stringify(presets));
+            await page.locator('.mode-option', { hasText: 'Klasik' }).click();
+            await page.waitForTimeout(100);
 
-  const tplPanel = page.locator('.setup-panel[aria-label="Tahta şablonu"]');
-  await tplPanel.locator('button:has-text("Tahtayı Özelleştir")').click();
-  await page.waitForSelector('.tpl-modal');
-  const row2 = page.locator('.tpl-item', { has: page.locator('input[aria-label="2. kare adı"]') });
-  await row2.locator('button:has-text("Fiyat & Kiralar")').click();
-  await page.waitForSelector('.tpl-item.open .tpl-fields');
-  await setField(row2.locator('label:has-text("Satın alma fiyatı") input'), 2500);
-  await setField(row2.locator('label:has-text("Ev / Konak maliyeti") input'), 1500);
-  await page.locator('.tpl-tabs .tab-btn', { hasText: 'Genel' }).click();
-  await page.waitForTimeout(120);
-  await setField(page.locator('label:has-text("Başlangıç parası") input'), 12500);
-  await setField(page.locator('label:has-text("Başlangıç geçiş bonusu") input'), 1250);
-  await setField(page.locator('label:has-text("Kodes çıkış bedeli") input'), 1100);
-  await page.locator('.tpl-foot button:has-text("Kaydet ve Uygula")').click();
-  await page.waitForSelector('.tpl-modal', { state: 'detached', timeout: 10000 });
-  await page.waitForTimeout(200);
+            const tplPanel = page.locator('.setup-panel[aria-label="Tahta şablonu"]');
+            await tplPanel.locator('button:has-text("Tahtayı Özelleştir")').click();
+            await page.waitForSelector('.tpl-modal');
+            const row2 = page.locator('.tpl-item', { has: page.locator('input[aria-label="2. kare adı"]') });
+            await row2.locator('button:has-text("Fiyat & Kiralar")').click();
+            await page.waitForSelector('.tpl-item.open .tpl-fields');
+            await setField(row2.locator('label:has-text("Satın alma fiyatı") input'), 2500);
+            await setField(row2.locator('label:has-text("Ev / Konak maliyeti") input'), 1500);
+            await page.locator('.tpl-tabs .tab-btn', { hasText: 'Genel' }).click();
+            await page.waitForTimeout(120);
+            await setField(page.locator('label:has-text("Başlangıç parası") input'), 12500);
+            await setField(page.locator('label:has-text("Başlangıç geçiş bonusu") input'), 1250);
+            await setField(page.locator('label:has-text("Kodes çıkış bedeli") input'), 1100);
+            await page.locator('.tpl-foot button:has-text("Kaydet ve Uygula")').click();
+            await page.waitForSelector('.tpl-modal', { state: 'detached', timeout: 10000 });
+            await page.waitForTimeout(200);
 
-  const summary = (await tplPanel.locator('.template-summary').innerText()).replace(/\s+/g, ' ');
-  check(summary.includes('Başlangıç 12.500 TL') && summary.includes('Geçiş +1.250 TL') && summary.includes('Kodes çıkışı 1.100 TL'),
-    'M2: şablon özeti 12.500 / +1.250 / 1.100 TL', summary);
-  check(!/\d,\d{3}\s*TL/.test(summary), 'M2: şablon özetinde en-US virgüllü binlik yok', summary);
+            const summary = (await tplPanel.locator('.template-summary').innerText()).replace(/\s+/g, ' ');
+            check(summary.includes('Başlangıç 12.500 TL') && summary.includes('Geçiş +1.250 TL') && summary.includes('Kodes çıkışı 1.100 TL'),
+              'M2: şablon özeti 12.500 / +1.250 / 1.100 TL', summary);
+            check(!/\d,\d{3}\s*TL/.test(summary), 'M2: şablon özetinde en-US virgüllü binlik yok', summary);
 
-  await addPlayers();
-  const setupPlayerTexts = await page.locator('.setup-player').allInnerTexts();
-  check(setupPlayerTexts.length === 2 && setupPlayerTexts.every(t => t.includes('12.500 TL')), 'M2: kurulum oyuncu bakiyeleri 12.500 TL');
-  await page.locator('.start-btn').click();
-  await page.waitForSelector('.board-wealth-table tbody tr');
-  await closeBackupIfAny();
-  await page.waitForTimeout(150);
+            await addPlayers();
+            const setupPlayerTexts = await page.locator('.setup-player').allInnerTexts();
+            check(setupPlayerTexts.length === 2 && setupPlayerTexts.every(t => t.includes('12.500 TL')), 'M2: kurulum oyuncu bakiyeleri 12.500 TL');
+            await page.locator('.start-btn').click();
+            await page.waitForSelector('.board-wealth-table tbody tr');
+            await closeBackupIfAny();
+            await page.waitForTimeout(150);
 
-  const stripBalances = (await page.locator('.player-card .balance').allInnerTexts()).map(s => s.trim());
-  check(stripBalances.length === 2 && stripBalances.every(t => t === '12.500 TL'), 'M2: üst şerit bakiyeleri tam "12.500 TL"', JSON.stringify(stripBalances));
-  const passLabel = (await page.locator('.player-panel').nth(0).locator('.pass-start-btn').innerText()).trim();
-  check(passLabel.includes('+1.250 TL'), 'M2: geçiş düğmesi +1.250 TL', passLabel);
-  await page.locator('.player-panel').nth(0).locator('.pass-start-btn').click();
-  await page.waitForTimeout(160);
-  check(((await page.locator('.player-panel').nth(0).locator('.big-balance').innerText()).trim()) === '13.750 TL', 'M2: geçiş sonrası 13.750 TL');
+            const stripBalances = (await page.locator('.player-card .balance').allInnerTexts()).map(s => s.trim());
+            check(stripBalances.length === 2 && stripBalances.every(t => t === '12.500 TL'), 'M2: üst şerit bakiyeleri tam "12.500 TL"', JSON.stringify(stripBalances));
+            const passLabel = (await page.locator('.player-panel').nth(0).locator('.pass-start-btn').innerText()).trim();
+            check(passLabel.includes('+1.250 TL'), 'M2: geçiş düğmesi +1.250 TL', passLabel);
+            await page.locator('.player-panel').nth(0).locator('.pass-start-btn').click();
+            await page.waitForTimeout(160);
+            check(((await page.locator('.player-panel').nth(0).locator('.big-balance').innerText()).trim()) === '13.750 TL', 'M2: geçiş sonrası 13.750 TL');
 
-  const mertPanel = page.locator('.player-panel').nth(1);
-  await mertPanel.locator('button:has-text("Kodes\'e Gönder")').click();
-  await page.waitForTimeout(130);
-  const kodesBtn = mertPanel.locator('button:has-text("1.100 TL Öde")');
-  check(await kodesBtn.count() === 1, 'M2: Kodes düğmesi "1.100 TL Öde"');
-  await kodesBtn.click();
-  await page.waitForTimeout(160);
-  check(((await mertPanel.locator('.big-balance').innerText()).trim()) === '11.400 TL', 'M2: Kodes sonrası Mert 11.400 TL');
-  await bankAdjust(1, 2300, 'Düzeltme');
-  check(((await page.locator('.player-panel').nth(0).locator('.big-balance').innerText()).trim()) === '16.050 TL', 'M2: +2.300 işlem sonrası 16.050 TL');
+            const mertPanel = page.locator('.player-panel').nth(1);
+            await mertPanel.locator('button:has-text("Kodes\'e Gönder")').click();
+            await page.waitForTimeout(130);
+            const kodesBtn = mertPanel.locator('button:has-text("1.100 TL Öde")');
+            check(await kodesBtn.count() === 1, 'M2: Kodes düğmesi "1.100 TL Öde"');
+            await kodesBtn.click();
+            await page.waitForTimeout(160);
+            check(((await mertPanel.locator('.big-balance').innerText()).trim()) === '11.400 TL', 'M2: Kodes sonrası Mert 11.400 TL');
+            await bankAdjust(1, 2300, 'Düzeltme');
+            check(((await page.locator('.player-panel').nth(0).locator('.big-balance').innerText()).trim()) === '16.050 TL', 'M2: +2.300 işlem sonrası 16.050 TL');
 
-  // ---------- MADDE 5 + MADDE 3 + MADDE 2 (Emlak / kira / günlük) ----------
-  check((await page.locator('.board-wealth-panel h2').innerText()).trim() === 'Servet Tablosu', 'M5: başlık tam "Servet Tablosu"');
-  const aboveTabs = await page.evaluate(() => {
-    const panel = document.querySelector('.board-wealth-panel');
-    const nav = document.querySelector('.tab-nav');
-    return Boolean(panel && nav && (panel.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING));
-  });
-  check(aboveTabs, 'M5: tablo tahtada sekmelerin üstünde');
-  let rows = await readBoardRows();
-  check(rows.length === 2 && rows[0].id === 1 && rows[0].nakitText === '16.050' && rows[0].mulkText === '0' && rows[0].toplamText === '16.050 TL',
-    'M5: canlı başlangıç satırları (nakit + 0 mülk)', JSON.stringify(rows));
+            // ---------- MADDE 5 + MADDE 3 + MADDE 2 (Emlak / kira / günlük) ----------
+            check((await page.locator('.board-wealth-panel h2').innerText()).trim() === 'Servet Tablosu', 'M5: başlık tam "Servet Tablosu"');
+            const aboveTabs = await page.evaluate(() => {
+              const panel = document.querySelector('.board-wealth-panel');
+              const nav = document.querySelector('.tab-nav');
+              return Boolean(panel && nav && (panel.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING));
+            });
+            check(aboveTabs, 'M5: tablo tahtada sekmelerin üstünde');
+            let rows = await readBoardRows();
+            check(rows.length === 2 && rows[0].id === 1 && rows[0].nakitText === '16.050' && rows[0].mulkText === '0' && rows[0].toplamText === '16.050 TL',
+              'M5: canlı başlangıç satırları (nakit + 0 mülk)', JSON.stringify(rows));
 
-  await tab('Emlak');
-  check(await emlakHeader() === 'Sahipli mülk: 0 / 40', 'M3: başlangıç etiketi "Sahipli mülk: 0 / 40"', await emlakHeader());
-  const kiraOptions = await page.locator('.panel', { hasText: 'Kira Hesaplayıcı' }).first().locator('select').nth(3).locator('option').allInnerTexts();
-  check(kiraOptions.some(t => t.includes('Uğrak 1,5 kat')) && !kiraOptions.some(t => t.includes('1.5 kat')),
-    'M2: kira türü seçeneği "Uğrak 1,5 kat"', JSON.stringify(kiraOptions));
+            await tab('Emlak');
+            check(await emlakHeader() === 'Sahipli mülk: 0 / 40', 'M3: başlangıç etiketi "Sahipli mülk: 0 / 40"', await emlakHeader());
+            const kiraOptions = await page.locator('.panel', { hasText: 'Kira Hesaplayıcı' }).first().locator('select').nth(3).locator('option').allInnerTexts();
+            check(kiraOptions.some(t => t.includes('Uğrak 1,5 kat')) && !kiraOptions.some(t => t.includes('1.5 kat')),
+              'M2: kira türü seçeneği "Uğrak 1,5 kat"', JSON.stringify(kiraOptions));
 
-  // Kahverengi grup: id1 (2.500 TL) ve id3 (60 TL) Mert'e bedelsiz devir.
-  let modal = await openGroupProp(0, 0);
-  let modalText = (await modal.innerText()).replace(/\s+/g, ' ');
-  check(modalText.includes('2.500 TL') && modalText.includes('İnşa bedeli: 1.500 TL'), 'M2: mülk modalı 2.500 / 1.500 TL', modalText.slice(0, 220));
-  await assignInModal(modal, 2, false);
-  modalText = (await modal.innerText()).replace(/\s+/g, ' ');
-  check(modalText.includes('İpotek Et (+1.250 TL)') && modalText.includes("Kamu Fonu'na Sat (+1.875 TL"),
-    'M2: ipotek +1.250 / Kamu Fonu %75 satış +1.875 TL', modalText.slice(-260));
-  await closeProp(modal);
-  check(await emlakHeader() === 'Sahipli mülk: 1 / 40', 'M3: 1 mülk -> Sahipli mülk: 1 / 40', await emlakHeader());
-  rows = await readBoardRows();
-  const mertAfterP1 = rows.find(r => r.id === 2);
-  check(mertAfterP1.mulkText === '2.500' && mertAfterP1.toplamText === tl(11400 + 2500),
-    'M5: Mert mülk sütunu tapu fiyatı 2.500 (%75 olan 1.875 değil)', JSON.stringify(mertAfterP1));
+            // Kahverengi grup: id1 (2.500 TL) ve id3 (60 TL) Mert'e bedelsiz devir.
+            let modal = await openGroupProp(0, 0);
+            let modalText = (await modal.innerText()).replace(/\s+/g, ' ');
+            check(modalText.includes('2.500 TL') && modalText.includes('İnşa bedeli: 1.500 TL'), 'M2: mülk modalı 2.500 / 1.500 TL', modalText.slice(0, 220));
+            await assignInModal(modal, 2, false);
+            modalText = (await modal.innerText()).replace(/\s+/g, ' ');
+            check(modalText.includes('İpotek Et (+1.250 TL)') && modalText.includes("Kamu Fonu'na Sat (+1.875 TL"),
+              'M2: ipotek +1.250 / Kamu Fonu %75 satış +1.875 TL', modalText.slice(-260));
+            await closeProp(modal);
+            check(await emlakHeader() === 'Sahipli mülk: 1 / 40', 'M3: 1 mülk -> Sahipli mülk: 1 / 40', await emlakHeader());
+            rows = await readBoardRows();
+            const mertAfterP1 = rows.find(r => r.id === 2);
+            check(mertAfterP1.mulkText === '2.500' && mertAfterP1.toplamText === tl(11400 + 2500),
+              'M5: Mert mülk sütunu tapu fiyatı 2.500 (%75 olan 1.875 değil)', JSON.stringify(mertAfterP1));
 
-  modal = await openGroupProp(0, 1);
-  await assignInModal(modal, 2, false);
-  await closeProp(modal);
-  check(await emlakHeader() === 'Sahipli mülk: 2 / 40', 'M3: 2 mülk -> Sahipli mülk: 2 / 40');
-  rows = await readBoardRows();
-  check(rows.find(r => r.id === 2).mulkText === '2.560' && rows.find(r => r.id === 2).toplamText === tl(11400 + 2560),
-    'M5: Mert iki tapu 2.500 + 60 = 2.560', JSON.stringify(rows.find(r => r.id === 2)));
+            modal = await openGroupProp(0, 1);
+            await assignInModal(modal, 2, false);
+            await closeProp(modal);
+            check(await emlakHeader() === 'Sahipli mülk: 2 / 40', 'M3: 2 mülk -> Sahipli mülk: 2 / 40');
+            rows = await readBoardRows();
+            check(rows.find(r => r.id === 2).mulkText === '2.560' && rows.find(r => r.id === 2).toplamText === tl(11400 + 2560),
+              'M5: Mert iki tapu 2.500 + 60 = 2.560', JSON.stringify(rows.find(r => r.id === 2)));
 
-  // Ev kur (1.500 TL): nakit düşer, mülk sütunu değişmez (ev tapu fiyatına eklenmez).
-  modal = await openGroupProp(0, 0);
-  await modal.locator('button:has-text("+ Ev/Konak Kur")').click();
-  await page.waitForTimeout(180);
-  await closeProp(modal);
-  rows = await readBoardRows();
-  check(rows.find(r => r.id === 2).nakitText === '9.900' && rows.find(r => r.id === 2).mulkText === '2.560' && rows.find(r => r.id === 2).toplamText === tl(9900 + 2560),
-    'M5: ev kurulunca nakit 9.900, mülk yine 2.560', JSON.stringify(rows.find(r => r.id === 2)));
+            // Ev kur (1.500 TL): nakit düşer, mülk sütunu değişmez (ev tapu fiyatına eklenmez).
+            modal = await openGroupProp(0, 0);
+            await modal.locator('button:has-text("+ Ev/Konak Kur")').click();
+            await page.waitForTimeout(180);
+            await closeProp(modal);
+            rows = await readBoardRows();
+            check(rows.find(r => r.id === 2).nakitText === '9.900' && rows.find(r => r.id === 2).mulkText === '2.560' && rows.find(r => r.id === 2).toplamText === tl(9900 + 2560),
+              'M5: ev kurulunca nakit 9.900, mülk yine 2.560', JSON.stringify(rows.find(r => r.id === 2)));
 
-  // Grupta ev varken ipotek kural gereği kapalıdır; önce evi sat (+750 iade), sonra id3'ü ipotek et (+30).
-  modal = await openGroupProp(0, 0);
-  await modal.locator('button:has-text("− Ev/Konak Sat")').click();
-  await page.waitForTimeout(180);
-  await closeProp(modal);
-  rows = await readBoardRows();
-  check(rows.find(r => r.id === 2).nakitText === '10.650' && rows.find(r => r.id === 2).mulkText === '2.560',
-    'M5: ev satışı +750 iade (10.650 nakit, mülk 2.560)', JSON.stringify(rows.find(r => r.id === 2)));
-  modal = await openGroupProp(0, 1);
-  await modal.locator('button:has-text("İpotek Et")').click();
-  await page.waitForTimeout(180);
-  check(!(await modal.innerText()).includes('Renk grubunda ev/konak varken'), 'M5: ev satılınca ipotek uygulanır');
-  await closeProp(modal);
-  rows = await readBoardRows();
-  check(rows.find(r => r.id === 2).nakitText === '10.680' && rows.find(r => r.id === 2).mulkText === '2.560' && rows.find(r => r.id === 2).toplamText === tl(10680 + 2560),
-    'M5: ipotekli mülk tam tapu fiyatıyla sayılır', JSON.stringify(rows.find(r => r.id === 2)));
+            // Grupta ev varken ipotek kural gereği kapalıdır; önce evi sat (+750 iade), sonra id3'ü ipotek et (+30).
+            modal = await openGroupProp(0, 0);
+            await modal.locator('button:has-text("− Ev/Konak Sat")').click();
+            await page.waitForTimeout(180);
+            await closeProp(modal);
+            rows = await readBoardRows();
+            check(rows.find(r => r.id === 2).nakitText === '10.650' && rows.find(r => r.id === 2).mulkText === '2.560',
+              'M5: ev satışı +750 iade (10.650 nakit, mülk 2.560)', JSON.stringify(rows.find(r => r.id === 2)));
+            modal = await openGroupProp(0, 1);
+            await modal.locator('button:has-text("İpotek Et")').click();
+            await page.waitForTimeout(180);
+            check(!(await modal.innerText()).includes('Renk grubunda ev/konak varken'), 'M5: ev satılınca ipotek uygulanır');
+            await closeProp(modal);
+            rows = await readBoardRows();
+            check(rows.find(r => r.id === 2).nakitText === '10.680' && rows.find(r => r.id === 2).mulkText === '2.560' && rows.find(r => r.id === 2).toplamText === tl(10680 + 2560),
+              'M5: ipotekli mülk tam tapu fiyatıyla sayılır', JSON.stringify(rows.find(r => r.id === 2)));
 
-  // Uğrak grubu: id5 + id15 Ayşe'ye (200 + 200 = 400 TL).
-  const ugrakGroup = await page.locator('.props-panel .group').evaluateAll(gs => gs.findIndex(g => /Uğrak/i.test(g.querySelector('.group-head')?.textContent || '')));
-  check(ugrakGroup >= 0, 'M5: Uğrak grubu bulundu', String(ugrakGroup));
-  for (const idx of [0, 1]) {
-    modal = await openGroupProp(ugrakGroup, idx);
-    await assignInModal(modal, 1, false);
-    await closeProp(modal);
-  }
-  check(await emlakHeader() === 'Sahipli mülk: 4 / 40', 'M3: tüm oyuncularda toplam 4 mülk -> Sahipli mülk: 4 / 40', await emlakHeader());
-  rows = await readBoardRows();
-  check(rows.find(r => r.id === 1).mulkText === '400' && rows.find(r => r.id === 1).toplamText === tl(16050 + 400),
-    'M5: Ayşe 2 Uğrak = 400 mülk', JSON.stringify(rows.find(r => r.id === 1)));
+            // Uğrak grubu: id5 + id15 Ayşe'ye (200 + 200 = 400 TL).
+            const ugrakGroup = await page.locator('.props-panel .group').evaluateAll(gs => gs.findIndex(g => /Uğrak/i.test(g.querySelector('.group-head')?.textContent || '')));
+            check(ugrakGroup >= 0, 'M5: Uğrak grubu bulundu', String(ugrakGroup));
+            for (const idx of [0, 1]) {
+              modal = await openGroupProp(ugrakGroup, idx);
+              await assignInModal(modal, 1, false);
+              await closeProp(modal);
+            }
+            check(await emlakHeader() === 'Sahipli mülk: 4 / 40', 'M3: tüm oyuncularda toplam 4 mülk -> Sahipli mülk: 4 / 40', await emlakHeader());
+            rows = await readBoardRows();
+            check(rows.find(r => r.id === 1).mulkText === '400' && rows.find(r => r.id === 1).toplamText === tl(16050 + 400),
+              'M5: Ayşe 2 Uğrak = 400 mülk', JSON.stringify(rows.find(r => r.id === 1)));
 
-  const rentPanel = page.locator('.panel', { hasText: 'Kira Hesaplayıcı' }).first();
-  await rentPanel.locator('select').nth(0).selectOption('5');
-  await rentPanel.locator('select').nth(1).selectOption('2');
-  await rentPanel.locator('select').nth(3).selectOption('NasipUgrakNoktasi');
-  await rentPanel.locator('button:has-text("Hesapla")').click();
-  await page.waitForSelector('.rent-amount');
-  const rentText = (await page.locator('.rent-result').innerText()).replace(/\s+/g, ' ');
-  check(rentText.includes('75 TL') && rentText.includes('Nasip 1,5 kat') && !rentText.includes('1.5'),
-    'M2: Uğrak Nasip kirası 50 × 1,5 = 75 TL ve "1,5 kat"', rentText);
+            const rentPanel = page.locator('.panel', { hasText: 'Kira Hesaplayıcı' }).first();
+            await rentPanel.locator('select').nth(0).selectOption('5');
+            await rentPanel.locator('select').nth(1).selectOption('2');
+            await rentPanel.locator('select').nth(3).selectOption('NasipUgrakNoktasi');
+            await rentPanel.locator('button:has-text("Hesapla")').click();
+            await page.waitForSelector('.rent-amount');
+            const rentText = (await page.locator('.rent-result').innerText()).replace(/\s+/g, ' ');
+            check(rentText.includes('75 TL') && rentText.includes('Nasip 1,5 kat') && !rentText.includes('1.5'),
+              'M2: Uğrak Nasip kirası 50 × 1,5 = 75 TL ve "1,5 kat"', rentText);
 
-  // Canlı sıralama: Mert'e +5.000 -> 17.490 ile Ayşe'yi (16.450) geçip 1. sıraya canlı çıkar.
-  await bankAdjust(2, 5000, 'Liderlik');
-  rows = await readBoardRows();
-  check(rows[0].id === 2 && rows[0].leader && rows[0].nakitText === '15.680' && rows[0].toplamText === '18.240 TL' && rows[1].id === 1,
-    'M5: işlem sonrası azalan sıra canlı güncellenir (Mert 18.240 > Ayşe 16.450)', JSON.stringify(rows));
+            // Canlı sıralama: Mert'e +5.000 -> 17.490 ile Ayşe'yi (16.450) geçip 1. sıraya canlı çıkar.
+            await bankAdjust(2, 5000, 'Liderlik');
+            rows = await readBoardRows();
+            check(rows[0].id === 2 && rows[0].leader && rows[0].nakitText === '15.680' && rows[0].toplamText === '18.240 TL' && rows[1].id === 1,
+              'M5: işlem sonrası azalan sıra canlı güncellenir (Mert 18.240 > Ayşe 16.450)', JSON.stringify(rows));
 
-  await tab('Emlak');
-  modal = await openGroupProp(ugrakGroup, 1);
-  await assignInModal(modal, 0, false);
-  await closeProp(modal);
-  check(await emlakHeader() === 'Sahipli mülk: 3 / 40', 'M3: sahipsiz bırakınca Sahipli mülk: 3 / 40', await emlakHeader());
+            await tab('Emlak');
+            modal = await openGroupProp(ugrakGroup, 1);
+            await assignInModal(modal, 0, false);
+            await closeProp(modal);
+            check(await emlakHeader() === 'Sahipli mülk: 3 / 40', 'M3: sahipsiz bırakınca Sahipli mülk: 3 / 40', await emlakHeader());
 
-  await tab('Günlük');
-  const logText = (await page.locator('.tab-body').innerText()).replace(/\s+/g, ' ');
-  check(logText.includes('12.500 TL') && logText.includes('+2.300 TL') && logText.includes('1.100 TL') && logText.includes('Maliyet: 1.500 TL'),
-    'M2: günlük kayıtları tr-TR binlik ayırıcılı', logText.slice(0, 260));
-  const allText = await page.locator('body').innerText();
-  check(!/\d,\d{3}\s*TL/.test(allText) && !allText.includes('1.5 kat'), 'M2: ekranda en-US para veya "1.5 kat" kalmadı');
+            await tab('Günlük');
+            const logText = (await page.locator('.tab-body').innerText()).replace(/\s+/g, ' ');
+            check(logText.includes('12.500 TL') && logText.includes('+2.300 TL') && logText.includes('1.100 TL') && logText.includes('Maliyet: 1.500 TL'),
+              'M2: günlük kayıtları tr-TR binlik ayırıcılı', logText.slice(0, 260));
+            const allText = await page.locator('body').innerText();
+            check(!/\d,\d{3}\s*TL/.test(allText) && !allText.includes('1.5 kat'), 'M2: ekranda en-US para veya "1.5 kat" kalmadı');
 
-  // ---------- MADDE 6: tema (sistem varsayılanı + kalıcı seçim) ----------
-  await tab('Oyuncular');
-  let th = await themeSnapshot();
-  check(th.attr === null && th.saved === null && th.bg === '#f4f1ea' && th.pressed === 'false',
-    'M6: kayıt yokken açık sistem teması izlenir', JSON.stringify(th));
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.waitForFunction(() => document.querySelector('.theme-toggle')?.getAttribute('aria-pressed') === 'true', null, { timeout: 3000 });
-  th = await themeSnapshot();
-  check(th.attr === null && th.saved === null && th.bg === '#14110f' && th.label === 'Açık temaya geç',
-    'M6: kayıt yokken sistem koyuya geçince arayüz + düğme canlı izler', JSON.stringify(th));
+            // ---------- MADDE 6: tema (sistem varsayılanı + kalıcı seçim) ----------
+            await tab('Oyuncular');
+            let th = await themeSnapshot();
+            check(th.attr === null && th.saved === null && th.bg === '#f4f1ea' && th.pressed === 'false',
+              'M6: kayıt yokken açık sistem teması izlenir', JSON.stringify(th));
+            await page.emulateMedia({ colorScheme: 'dark' });
+            await page.waitForFunction(() => document.querySelector('.theme-toggle')?.getAttribute('aria-pressed') === 'true', null, { timeout: 3000 });
+            th = await themeSnapshot();
+            check(th.attr === null && th.saved === null && th.bg === '#14110f' && th.label === 'Açık temaya geç',
+              'M6: kayıt yokken sistem koyuya geçince arayüz + düğme canlı izler', JSON.stringify(th));
 
-  await page.locator('.header-actions .theme-toggle').click();
-  await page.waitForTimeout(150);
-  th = await themeSnapshot();
-  check(th.attr === 'light' && th.saved === 'light' && th.bg === '#f4f1ea' && th.pressed === 'false',
-    'M6: koyu sistemde Açık seçimi sistemi ezer ve localStorage’a yazılır', JSON.stringify(th));
+            await page.locator('.header-actions .theme-toggle').click();
+            await page.waitForTimeout(150);
+            th = await themeSnapshot();
+            check(th.attr === 'light' && th.saved === 'light' && th.bg === '#f4f1ea' && th.pressed === 'false',
+              'M6: koyu sistemde Açık seçimi sistemi ezer ve localStorage’a yazılır', JSON.stringify(th));
 
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('.header-actions .theme-toggle');
-  await closeBackupIfAny();
-  await page.waitForFunction(() => document.querySelector('.theme-toggle')?.getAttribute('aria-label') === 'Koyu temaya geç');
-  th = await themeSnapshot();
-  check(th.attr === 'light' && th.saved === 'light' && th.bg === '#f4f1ea' && th.pressed === 'false',
-    'M6: yeniden yüklemede Açık tercihi hatırlanır', JSON.stringify(th));
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await page.waitForSelector('.header-actions .theme-toggle');
+            await closeBackupIfAny();
+            await page.waitForFunction(() => document.querySelector('.theme-toggle')?.getAttribute('aria-label') === 'Koyu temaya geç');
+            th = await themeSnapshot();
+            check(th.attr === 'light' && th.saved === 'light' && th.bg === '#f4f1ea' && th.pressed === 'false',
+              'M6: yeniden yüklemede Açık tercihi hatırlanır', JSON.stringify(th));
 
-  await page.locator('.header-actions .theme-toggle').click();
-  await page.waitForTimeout(150);
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.waitForTimeout(180);
-  th = await themeSnapshot();
-  check(th.attr === 'dark' && th.saved === 'dark' && th.bg === '#14110f' && th.pressed === 'true',
-    'M6: Koyu seçimi kaydedilir; açık sistem tercihi bunu bozmaz', JSON.stringify(th));
+            await page.locator('.header-actions .theme-toggle').click();
+            await page.waitForTimeout(150);
+            await page.emulateMedia({ colorScheme: 'light' });
+            await page.waitForTimeout(180);
+            th = await themeSnapshot();
+            check(th.attr === 'dark' && th.saved === 'dark' && th.bg === '#14110f' && th.pressed === 'true',
+              'M6: Koyu seçimi kaydedilir; açık sistem tercihi bunu bozmaz', JSON.stringify(th));
 
-  await page.locator('.header-actions button:has-text("Yeni Oturum")').click();
-  await waitSetup();
-  const setupTheme = await page.evaluate(() => ({
-    attr: document.documentElement.getAttribute('data-theme'),
-    bg: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
-  }));
-  check(setupTheme.attr === 'dark' && setupTheme.bg === '#14110f', 'M6: Yeni Oturum sonrası kurulumda da koyu tercih korunur', JSON.stringify(setupTheme));
-  await startKlasik();
-  th = await themeSnapshot();
-  check(th.attr === 'dark' && th.pressed === 'true', 'M6: yeni oturum tahtasında düğme kayıtlı koyu durumla açılır', JSON.stringify(th));
-  await page.evaluate(() => window.tontik.theme.setPreference(null));
-  await page.waitForTimeout(150);
-  th = await themeSnapshot();
-  check(th.attr === null && th.saved === null && th.bg === '#f4f1ea' && th.pressed === 'false',
-    'M6: tercih temizlenince yeniden sistem (açık) izlenir', JSON.stringify(th));
+            await page.locator('.header-actions button:has-text("Yeni Oturum")').click();
+            await waitSetup();
+            const setupTheme = await page.evaluate(() => ({
+              attr: document.documentElement.getAttribute('data-theme'),
+              bg: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
+            }));
+            check(setupTheme.attr === 'dark' && setupTheme.bg === '#14110f', 'M6: Yeni Oturum sonrası kurulumda da koyu tercih korunur', JSON.stringify(setupTheme));
+            await startKlasik();
+            th = await themeSnapshot();
+            check(th.attr === 'dark' && th.pressed === 'true', 'M6: yeni oturum tahtasında düğme kayıtlı koyu durumla açılır', JSON.stringify(th));
+            await page.evaluate(() => window.tontik.theme.setPreference(null));
+            await page.waitForTimeout(150);
+            th = await themeSnapshot();
+            check(th.attr === null && th.saved === null && th.bg === '#f4f1ea' && th.pressed === 'false',
+              'M6: tercih temizlenince yeniden sistem (açık) izlenir', JSON.stringify(th));
 
-  // ---------- MADDE 7a: Klasik + kazanan seçimi ----------
-  let before = await probeCounts();
-  await page.locator('.header-actions button:has-text("Oturumu Bitir")').click();
-  await page.waitForSelector('.overlay select');
-  await page.locator('.overlay select').selectOption('2');
-  const tEnd = Date.now();
-  const [dl1] = await Promise.all([
-    page.waitForEvent('download'),
-    page.locator('.overlay button:has-text("Bitir ve Kaydet")').click()
-  ]);
-  await waitSetup();
-  const setupDelay = Date.now() - tEnd;
-  const atSetup = await probeCounts();
-  check(setupDelay < 1800 && atSetup.seen === before.seen,
-    `M7 (Klasik): kuruluma dönüş kutlamayı beklemez (${setupDelay} ms < 2 sn alt sınır)`);
-  const mem1Path = '/tmp/v-e2e/ani-klasik.json';
-  await dl1.saveAs(mem1Path);
-  const mem1 = JSON.parse(fs.readFileSync(mem1Path, 'utf8'));
-  check(mem1.winnerId === 2 && (mem1.winnerName || '').includes('Mert'), 'M7 (Klasik): anı dosyası seçilen kazananı taşır', mem1.winnerName);
-  await verifyCelebration(before, 'Klasik kazanan');
+            // ---------- MADDE 7a: Klasik + kazanan seçimi ----------
+            let before = await probeCounts();
+            await page.locator('.header-actions button:has-text("Oturumu Bitir")').click();
+            await page.waitForSelector('.overlay select');
+            await page.locator('.overlay select').selectOption('2');
+            const tEnd = Date.now();
+            const [dl1] = await Promise.all([
+              page.waitForEvent('download'),
+              page.locator('.overlay button:has-text("Bitir ve Kaydet")').click()
+            ]);
+            await waitSetup();
+            const setupDelay = Date.now() - tEnd;
+            const atSetup = await probeCounts();
+            check(setupDelay < 1800 && atSetup.seen === before.seen,
+              `M7 (Klasik): kuruluma dönüş kutlamayı beklemez (${setupDelay} ms < 2 sn alt sınır)`);
+            const mem1Path = '/tmp/v-e2e/ani-klasik.json';
+            await dl1.saveAs(mem1Path);
+            const mem1 = JSON.parse(fs.readFileSync(mem1Path, 'utf8'));
+            check(mem1.winnerId === 2 && (mem1.winnerName || '').includes('Mert'), 'M7 (Klasik): anı dosyası seçilen kazananı taşır', mem1.winnerName);
+            await verifyCelebration(before, 'Klasik kazanan');
 
-  // ---------- MADDE 7b: Klasik + "Kazanan yok" ----------
-  await startKlasik();
-  before = await probeCounts();
-  await page.locator('.header-actions button:has-text("Oturumu Bitir")').click();
-  await page.waitForSelector('.overlay select');
-  const noWinnerValue = await page.locator('.overlay select').inputValue();
-  check(noWinnerValue === '0', 'M7 (Kazanan yok): varsayılan seçim "Kazanan yok"', noWinnerValue);
-  const [dl2] = await Promise.all([
-    page.waitForEvent('download'),
-    page.locator('.overlay button:has-text("Bitir ve Kaydet")').click()
-  ]);
-  await dl2.saveAs('/tmp/v-e2e/ani-kazanansiz.json');
-  await waitSetup();
-  await sleep(6300);
-  const afterNoWinner = await probeCounts();
-  check(afterNoWinner.timeouts === before.timeouts && afterNoWinner.seen === before.seen && afterNoWinner.osc === before.osc,
-    'M7 (Kazanan yok): kazanan seçilmezse konfeti/ses zamanlanmaz', JSON.stringify({ before, afterNoWinner }));
+            // ---------- MADDE 7b: Klasik + "Kazanan yok" ----------
+            await startKlasik();
+            before = await probeCounts();
+            await page.locator('.header-actions button:has-text("Oturumu Bitir")').click();
+            await page.waitForSelector('.overlay select');
+            const noWinnerValue = await page.locator('.overlay select').inputValue();
+            check(noWinnerValue === '0', 'M7 (Kazanan yok): varsayılan seçim "Kazanan yok"', noWinnerValue);
+            const [dl2] = await Promise.all([
+              page.waitForEvent('download'),
+              page.locator('.overlay button:has-text("Bitir ve Kaydet")').click()
+            ]);
+            await dl2.saveAs('/tmp/v-e2e/ani-kazanansiz.json');
+            await waitSetup();
+            await sleep(6300);
+            const afterNoWinner = await probeCounts();
+            check(afterNoWinner.timeouts === before.timeouts && afterNoWinner.seen === before.seen && afterNoWinner.osc === before.osc,
+              'M7 (Kazanan yok): kazanan seçilmezse konfeti/ses zamanlanmaz', JSON.stringify({ before, afterNoWinner }));
 
-  // ---------- MADDE 7c: Yıldırım tasfiye + otomatik kazanan ----------
-  await page.locator('.mode-option', { hasText: 'Yıldırım' }).click();
-  await page.waitForTimeout(120);
-  await setField(page.locator('input[aria-label="Serbest tur sayısı"]'), 2);
-  await addPlayers();
-  await page.locator('.start-btn').click();
-  await page.waitForSelector('.mode-strip');
-  await closeBackupIfAny();
-  check((await page.locator('.mode-strip').innerText()).includes('Tur 1 / 2'), 'M7 (Yıldırım): 2 turluk oyun başladı');
-  const bankerPass = page.locator('.player-panel').nth(0).locator('.pass-start-btn');
-  await bankerPass.click();
-  await page.waitForTimeout(180);
-  check((await page.locator('.mode-strip').innerText()).includes('Tur 2 / 2'), 'M7 (Yıldırım): Tur 2 / 2');
-  await page.locator('.player-panel').nth(0).locator('.pass-start-btn').click();
-  await page.waitForSelector('#finish-title');
-  const finishTitle = (await page.locator('#finish-title').innerText()).trim();
-  check(finishTitle.startsWith('Kazanan:'), 'M7 (Yıldırım): kazanan belirlendi: ' + finishTitle);
-  before = await probeCounts();
-  const [dl3] = await Promise.all([
-    page.waitForEvent('download'),
-    page.locator('.overlay button:has-text("Tasfiye Et ve Oturumu Bitir")').click()
-  ]);
-  await waitSetup();
-  const mem3Path = '/tmp/v-e2e/ani-yildirim.json';
-  await dl3.saveAs(mem3Path);
-  const mem3 = JSON.parse(fs.readFileSync(mem3Path, 'utf8'));
-  check(Array.isArray(mem3.finalWealth) && mem3.finalWealth.length === 2 && (mem3.winnerIds?.length ?? 0) >= 1,
-    'M7 (Yıldırım): tasfiye dökümü + kazanan anıya yazıldı');
-  await verifyCelebration(before, 'Yıldırım tasfiye');
+            // ---------- MADDE 7c: Yıldırım tasfiye + otomatik kazanan ----------
+            await page.locator('.mode-option', { hasText: 'Yıldırım' }).click();
+            await page.waitForTimeout(120);
+            await setField(page.locator('input[aria-label="Serbest tur sayısı"]'), 2);
+            await addPlayers();
+            await page.locator('.start-btn').click();
+            await page.waitForSelector('.mode-strip');
+            await closeBackupIfAny();
+            check((await page.locator('.mode-strip').innerText()).includes('Tur 1 / 2'), 'M7 (Yıldırım): 2 turluk oyun başladı');
+            const bankerPass = page.locator('.player-panel').nth(0).locator('.pass-start-btn');
+            await bankerPass.click();
+            await page.waitForTimeout(180);
+            check((await page.locator('.mode-strip').innerText()).includes('Tur 2 / 2'), 'M7 (Yıldırım): Tur 2 / 2');
+            await page.locator('.player-panel').nth(0).locator('.pass-start-btn').click();
+            await page.waitForSelector('#finish-title');
+            const finishTitle = (await page.locator('#finish-title').innerText()).trim();
+            check(finishTitle.startsWith('Kazanan:'), 'M7 (Yıldırım): kazanan belirlendi: ' + finishTitle);
+            before = await probeCounts();
+            const [dl3] = await Promise.all([
+              page.waitForEvent('download'),
+              page.locator('.overlay button:has-text("Tasfiye Et ve Oturumu Bitir")').click()
+            ]);
+            await waitSetup();
+            const mem3Path = '/tmp/v-e2e/ani-yildirim.json';
+            await dl3.saveAs(mem3Path);
+            const mem3 = JSON.parse(fs.readFileSync(mem3Path, 'utf8'));
+            check(Array.isArray(mem3.finalWealth) && mem3.finalWealth.length === 2 && (mem3.winnerIds?.length ?? 0) >= 1,
+              'M7 (Yıldırım): tasfiye dökümü + kazanan anıya yazıldı');
+            await verifyCelebration(before, 'Yıldırım tasfiye');
 
-  // ---------- MADDE 4: PWA manifest + ikonlar + SW tam önbellek + çevrimdışı ----------
-  const manifestUrl = await page.locator('link[rel="manifest"]').getAttribute('href');
-  check(Boolean(manifestUrl) && new URL(manifestUrl, BASE).href === BASE + 'manifest.json',
-    'M4: manifest bağlantısı /tontikopoly/manifest.json', String(manifestUrl));
-  const pwa = await page.evaluate(async () => {
-    const res = await fetch('manifest.json');
-    const manifest = await res.json();
-    const manifestBase = new URL('manifest.json', document.baseURI);
-    const iconChecks = [];
-    for (const icon of manifest.icons || []) {
-      const url = new URL(icon.src, manifestBase).href;
-      const img = new Image();
-      const loaded = await new Promise(resolve => {
-        img.onload = () => resolve({ ok: true, w: img.naturalWidth, h: img.naturalHeight });
-        img.onerror = () => resolve({ ok: false, w: 0, h: 0 });
-        img.src = url;
-      });
-      iconChecks.push({ sizes: icon.sizes, purpose: icon.purpose, type: icon.type, url, ...loaded });
-    }
-    return {
-      status: res.status,
-      name: manifest.name,
-      shortName: manifest.short_name,
-      display: manifest.display,
-      themeColor: manifest.theme_color,
-      startUrl: new URL(manifest.start_url, manifestBase).href,
-      scope: new URL(manifest.scope, manifestBase).href,
-      metaTheme: document.querySelector('meta[name="theme-color"]')?.content || null,
-      appleIcon: document.querySelector('link[rel="apple-touch-icon"]')?.href || null,
-      iconChecks
-    };
-  });
-  check(pwa.status === 200 && pwa.name === 'Tontikopoly' && pwa.shortName === 'Tontikopoly',
-    'M4: manifest adı Tontikopoly', JSON.stringify(pwa));
-  check(pwa.display === 'standalone' && pwa.startUrl === BASE && pwa.scope === BASE,
-    'M4: standalone + alt yol start_url/scope', `${pwa.display} ${pwa.startUrl}`);
-  check(pwa.themeColor === '#0f766e' && pwa.metaTheme === '#0f766e' && pwa.appleIcon === BASE + 'icon-192.png',
-    'M4: tema rengi + apple-touch-icon', `${pwa.themeColor} / ${pwa.metaTheme}`);
-  const any192 = pwa.iconChecks.find(i => i.sizes === '192x192' && i.purpose === 'any');
-  const any512 = pwa.iconChecks.find(i => i.sizes === '512x512' && i.purpose === 'any');
-  check(any192?.ok && any192.w === 192 && any192.h === 192 && any192.type === 'image/png',
-    'M4: 192x192 PNG gerçekten 192×192 yükleniyor', JSON.stringify(any192));
-  check(any512?.ok && any512.w === 512 && any512.h === 512 && any512.type === 'image/png',
-    'M4: 512x512 PNG gerçekten 512×512 yükleniyor', JSON.stringify(any512));
+            // ---------- MADDE 4: PWA manifest + ikonlar + SW tam önbellek + çevrimdışı ----------
+            const manifestUrl = await page.locator('link[rel="manifest"]').getAttribute('href');
+            check(Boolean(manifestUrl) && new URL(manifestUrl, BASE).href === BASE + 'manifest.json',
+              'M4: manifest bağlantısı /tontikopoly/manifest.json', String(manifestUrl));
+            const pwa = await page.evaluate(async () => {
+              const res = await fetch('manifest.json');
+              const manifest = await res.json();
+              const manifestBase = new URL('manifest.json', document.baseURI);
+              const iconChecks = [];
+              for (const icon of manifest.icons || []) {
+                const url = new URL(icon.src, manifestBase).href;
+                const img = new Image();
+                const loaded = await new Promise(resolve => {
+                  img.onload = () => resolve({ ok: true, w: img.naturalWidth, h: img.naturalHeight });
+                  img.onerror = () => resolve({ ok: false, w: 0, h: 0 });
+                  img.src = url;
+                });
+                iconChecks.push({ sizes: icon.sizes, purpose: icon.purpose, type: icon.type, url, ...loaded });
+              }
+              return {
+                status: res.status,
+                name: manifest.name,
+                shortName: manifest.short_name,
+                display: manifest.display,
+                themeColor: manifest.theme_color,
+                startUrl: new URL(manifest.start_url, manifestBase).href,
+                scope: new URL(manifest.scope, manifestBase).href,
+                metaTheme: document.querySelector('meta[name="theme-color"]')?.content || null,
+                appleIcon: document.querySelector('link[rel="apple-touch-icon"]')?.href || null,
+                iconChecks
+              };
+            });
+            check(pwa.status === 200 && pwa.name === 'Tontikopoly' && pwa.shortName === 'Tontikopoly',
+              'M4: manifest adı Tontikopoly', JSON.stringify(pwa));
+            check(pwa.display === 'standalone' && pwa.startUrl === BASE && pwa.scope === BASE,
+              'M4: standalone + alt yol start_url/scope', `${pwa.display} ${pwa.startUrl}`);
+            check(pwa.themeColor === '#0f766e' && pwa.metaTheme === '#0f766e' && pwa.appleIcon === BASE + 'icon-192.png',
+              'M4: tema rengi + apple-touch-icon', `${pwa.themeColor} / ${pwa.metaTheme}`);
+            const any192 = pwa.iconChecks.find(i => i.sizes === '192x192' && i.purpose === 'any');
+            const any512 = pwa.iconChecks.find(i => i.sizes === '512x512' && i.purpose === 'any');
+            check(any192?.ok && any192.w === 192 && any192.h === 192 && any192.type === 'image/png',
+              'M4: 192x192 PNG gerçekten 192×192 yükleniyor', JSON.stringify(any192));
+            check(any512?.ok && any512.w === 512 && any512.h === 512 && any512.type === 'image/png',
+              'M4: 512x512 PNG gerçekten 512×512 yükleniyor', JSON.stringify(any512));
 
-  const swInfo = await page.evaluate(async () => {
-    const reg = await navigator.serviceWorker.ready;
-    if (!navigator.serviceWorker.controller) {
-      await new Promise(resolve => {
-        const timer = setTimeout(resolve, 8000);
-        navigator.serviceWorker.addEventListener('controllerchange', () => { clearTimeout(timer); resolve(); }, { once: true });
-      });
-    }
-    const swText = await (await fetch(new URL('sw.js', reg.scope).href)).text();
-    return {
-      scope: reg.scope,
-      script: reg.active?.scriptURL || null,
-      controlled: Boolean(navigator.serviceWorker.controller),
-      hasBuildPlaceholder: swText.includes('__TONTIK_BUILD_ID__'),
-      hasListPlaceholder: swText.includes('__TONTIK_PRECACHE__')
-    };
-  });
-  check(swInfo.scope === BASE && swInfo.script === BASE + 'sw.js' && swInfo.controlled,
-    'M4: SW /tontikopoly/ kapsamında etkin ve sayfayı kontrol ediyor', JSON.stringify(swInfo));
-  check(!swInfo.hasBuildPlaceholder && !swInfo.hasListPlaceholder,
-    'M4: yayın adımı sw.js sürüm + tam liste yer tutucularını doldurdu');
+            const swInfo = await page.evaluate(async () => {
+              const reg = await navigator.serviceWorker.ready;
+              if (!navigator.serviceWorker.controller) {
+                await new Promise(resolve => {
+                  const timer = setTimeout(resolve, 8000);
+                  navigator.serviceWorker.addEventListener('controllerchange', () => { clearTimeout(timer); resolve(); }, { once: true });
+                });
+              }
+              const swText = await (await fetch(new URL('sw.js', reg.scope).href)).text();
+              return {
+                scope: reg.scope,
+                script: reg.active?.scriptURL || null,
+                controlled: Boolean(navigator.serviceWorker.controller),
+                hasBuildPlaceholder: swText.includes('__TONTIK_BUILD_ID__'),
+                hasListPlaceholder: swText.includes('__TONTIK_PRECACHE__')
+              };
+            });
+            check(swInfo.scope === BASE && swInfo.script === BASE + 'sw.js' && swInfo.controlled,
+              'M4: SW /tontikopoly/ kapsamında etkin ve sayfayı kontrol ediyor', JSON.stringify(swInfo));
+            check(!swInfo.hasBuildPlaceholder && !swInfo.hasListPlaceholder,
+              'M4: yayın adımı sw.js sürüm + tam liste yer tutucularını doldurdu');
 
-  check(expectedAssets.length >= 25, `M4: yayında ${expectedAssets.length} sıkıştırılmamış dosya bekleniyor`);
-  const cacheAudit = await page.evaluate(async paths => {
-    const names = (await caches.keys()).filter(n => n.startsWith('tontikopoly-') && n !== 'tontikopoly-dev');
-    if (names.length !== 1) return { names, count: 0, missing: paths };
-    const cache = await caches.open(names[0]);
-    const keys = await cache.keys();
-    const missing = [];
-    for (const p of paths) {
-      const hit = await cache.match(new URL(p, location.origin + '/tontikopoly/').href);
-      if (!hit) missing.push(p);
-    }
-    return { names, count: keys.length, missing };
-  }, expectedAssets);
-  check(cacheAudit.missing.length === 0 && cacheAudit.count >= expectedAssets.length,
-    `M4: yayımlanan ${expectedAssets.length} dosyanın TAMAMI önbellekte (${cacheAudit.count} anahtar)`,
-    JSON.stringify({ names: cacheAudit.names, missing: cacheAudit.missing.slice(0, 10) }));
+            check(expectedAssets.length >= 25, `M4: yayında ${expectedAssets.length} sıkıştırılmamış dosya bekleniyor`);
+            const cacheAudit = await page.evaluate(async paths => {
+              const names = (await caches.keys()).filter(n => n.startsWith('tontikopoly-') && n !== 'tontikopoly-dev');
+              if (names.length !== 1) return { names, count: 0, missing: paths };
+              const cache = await caches.open(names[0]);
+              const keys = await cache.keys();
+              const missing = [];
+              for (const p of paths) {
+                const hit = await cache.match(new URL(p, location.origin + '/tontikopoly/').href);
+                if (!hit) missing.push(p);
+              }
+              return { names, count: keys.length, missing };
+            }, expectedAssets);
+            check(cacheAudit.missing.length === 0 && cacheAudit.count >= expectedAssets.length,
+              `M4: yayımlanan ${expectedAssets.length} dosyanın TAMAMI önbellekte (${cacheAudit.count} anahtar)`,
+              JSON.stringify({ names: cacheAudit.names, missing: cacheAudit.missing.slice(0, 10) }));
 
-  await startKlasik();
-  await page.waitForTimeout(500); // state-v3 yazılsın; çevrimdışı yeni sekmede canlı oturum da doğrulansın.
-  await context.setOffline(true);
-  const offlineErrors = [];
-  const offlinePage = await context.newPage();
-  offlinePage.on('console', m => { if (m.type() === 'error') offlineErrors.push(m.text()); });
-  offlinePage.on('pageerror', e => offlineErrors.push('pageerror: ' + e.message));
-  try {
-    await offlinePage.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await offlinePage.waitForSelector('.game-header .board-wealth-table, .board-wealth-table', { timeout: 45000 });
-    await offlinePage.waitForFunction(() => !document.querySelector('.boot'), null, { timeout: 30000 });
-    const offState = await offlinePage.evaluate(() => ({
-      balances: [...document.querySelectorAll('.player-card .balance')].map(e => e.textContent.trim()),
-      wealthTitle: document.querySelector('.board-wealth-panel h2')?.textContent?.trim() || null,
-      errorUi: getComputedStyle(document.querySelector('#blazor-error-ui')).display
-    }));
-    check(offState.balances.length === 2 && offState.balances.every(b => b === '12.500 TL') && offState.wealthTitle === 'Servet Tablosu' && offState.errorUi === 'none',
-      'M4: internet KAPALIYKEN yeni sekme tam uygulamayı + kayıtlı oturumu + Servet Tablosunu açar', JSON.stringify(offState));
-    await offlinePage.goto(BASE + 'index.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await offlinePage.waitForSelector('.board-wealth-table tbody tr', { timeout: 45000 });
-    check(await offlinePage.locator('.player-card').count() === 2, 'M4: çevrimdışı index.html gezinmesi de çalışır');
-    check(offlineErrors.length === 0, 'M4: çevrimdışı açılışta konsol/sayfa hatası yok', JSON.stringify(offlineErrors));
-  } finally {
-    await context.setOffline(false);
-    await offlinePage.close();
-  }
+            await startKlasik();
+            await page.waitForTimeout(500); // state-v3 yazılsın; çevrimdışı yeni sekmede canlı oturum da doğrulansın.
+            await context.setOffline(true);
+            const offlineErrors = [];
+            const offlinePage = await context.newPage();
+            offlinePage.on('console', m => { if (m.type() === 'error') offlineErrors.push(m.text()); });
+            offlinePage.on('pageerror', e => offlineErrors.push('pageerror: ' + e.message));
+            try {
+              await offlinePage.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 30000 });
+              await offlinePage.waitForSelector('.game-header .board-wealth-table, .board-wealth-table', { timeout: 45000 });
+              await offlinePage.waitForFunction(() => !document.querySelector('.boot'), null, { timeout: 30000 });
+              const offState = await offlinePage.evaluate(() => ({
+                balances: [...document.querySelectorAll('.player-card .balance')].map(e => e.textContent.trim()),
+                wealthTitle: document.querySelector('.board-wealth-panel h2')?.textContent?.trim() || null,
+                errorUi: getComputedStyle(document.querySelector('#blazor-error-ui')).display
+              }));
+              check(offState.balances.length === 2 && offState.balances.every(b => b === '12.500 TL') && offState.wealthTitle === 'Servet Tablosu' && offState.errorUi === 'none',
+                'M4: internet KAPALIYKEN yeni sekme tam uygulamayı + kayıtlı oturumu + Servet Tablosunu açar', JSON.stringify(offState));
+              await offlinePage.goto(BASE + 'index.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
+              await offlinePage.waitForSelector('.board-wealth-table tbody tr', { timeout: 45000 });
+              check(await offlinePage.locator('.player-card').count() === 2, 'M4: çevrimdışı index.html gezinmesi de çalışır');
+              check(offlineErrors.length === 0, 'M4: çevrimdışı açılışta konsol/sayfa hatası yok', JSON.stringify(offlineErrors));
+            } finally {
+              await context.setOffline(false);
+              await offlinePage.close();
+            }
 
-  check(consoleErrors.length === 0, 'M2-7: çevrimiçi akışta konsol/sayfa hatası yok', JSON.stringify(consoleErrors.slice(0, 3)));
-  check(httpErrors.size === 0, 'M2-7: HTTP 4xx/5xx yok', JSON.stringify([...httpErrors]));
-} catch (err) {
-  failed++;
-  console.log('::error::M2-7 EXCEPTION: ' + String(err?.stack || err).split('\n').slice(0, 4).join(' | '));
-  try {
-    const snap = await page.evaluate(() => ({
-      url: location.href,
-      overlay: document.querySelector('.overlay')?.textContent?.replace(/\s+/g, ' ').slice(0, 250) || null,
-      body: document.body.innerText.replace(/\s+/g, ' ').slice(0, 500)
-    }));
-    console.log('::error::M2-7 SNAP: ' + JSON.stringify(snap));
-  } catch { }
-} finally {
-  console.log(`::notice::MADDE 2-7 SONUÇ: ${passed} geçti, ${failed} kaldı`);
-  await browser.close();
-  if (failed > 0) process.exit(1);
-}
-
+            check(consoleErrors.length === 0, 'M2-7: çevrimiçi akışta konsol/sayfa hatası yok', JSON.stringify(consoleErrors.slice(0, 3)));
+            check(httpErrors.size === 0, 'M2-7: HTTP 4xx/5xx yok', JSON.stringify([...httpErrors]));
+          } catch (err) {
+            failed++;
+            console.log('::error::M2-7 EXCEPTION: ' + String(err?.stack || err).split('\n').slice(0, 4).join(' | '));
+            try {
+              const snap = await page.evaluate(() => ({
+                url: location.href,
+                overlay: document.querySelector('.overlay')?.textContent?.replace(/\s+/g, ' ').slice(0, 250) || null,
+                body: document.body.innerText.replace(/\s+/g, ' ').slice(0, 500)
+              }));
+              console.log('::error::M2-7 SNAP: ' + JSON.stringify(snap));
+            } catch { }
+          } finally {
+            console.log(`::notice::MADDE 2-7 SONUÇ: ${passed} geçti, ${failed} kaldı`);
+            await browser.close();
+            if (failed > 0) process.exit(1);
+          }
           JS_M27
           export CHROME_BIN
           echo "=== Aşama A: Madde 1 (Yeni Oturum) ==="
