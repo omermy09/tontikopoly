@@ -1122,7 +1122,7 @@ select.text-input {
 
 .winner-announcement {
     display: grid;
-    gap: 4px;
+    gap: 8px;
     padding: 14px 16px;
     border-width: 2px;
     border-radius: 16px;
@@ -1137,10 +1137,34 @@ select.text-input {
     overflow-wrap: anywhere;
 }
 
+.winner-announcement-title,
+.winner-announcement-detail {
+    display: block;
+}
+
 .winner-announcement span {
     color: var(--ink);
     font-weight: 500;
     font-size: .84rem;
+}
+
+.auto-finish-modal .eyebrow {
+    margin-bottom: 8px;
+}
+
+.auto-finish-modal .winner-headline {
+    margin: 0 0 12px;
+}
+
+.auto-finish-modal .auto-finish-amount {
+    margin: 0 0 10px;
+    color: var(--ink);
+    font-size: 1rem;
+}
+
+.auto-finish-modal .auto-finish-amount strong {
+    color: var(--money);
+    font-weight: 800;
 }
 
 .end-winner-hint {

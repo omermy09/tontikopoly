@@ -16,7 +16,7 @@
             <strong class="winner-announcement-title">@winnerHeadline</strong>
             @if (Session.Announcement is { Length: > 0 } winnerDetail)
             {
-                <span>@winnerDetail</span>
+                <span class="winner-announcement-detail">@winnerDetail</span>
             }
         </div>
     }

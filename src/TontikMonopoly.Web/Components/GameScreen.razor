@@ -32,7 +32,6 @@
             İçe Aktar
             <InputFile accept=".json,application/json" OnChange="ImportAsync" />
         </label>
-        <button class="btn ghost" type="button" @onclick="RequestNewSessionAsync">Yeni Oturum</button>
         <button class="btn primary" type="button" @onclick="OpenEndDialog">Oturumu Bitir</button>
     </div>
 </header>
@@ -123,7 +122,7 @@
 <section class="panel board-wealth-panel" aria-label="Servet Tablosu">
     <div class="panel-head">
         <h2>Servet Tablosu</h2>
-        <span class="muted small">Nakit + mülklerin tapu fiyatı · azalan</span>
+        <span class="muted small">@BoardWealthCaption</span>
     </div>
     <WealthTable BoardRows="_boardStanding" />
 </section>
@@ -173,12 +172,13 @@
 @if (ActiveAutoFinish is { } autoFinish)
 {
     <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="auto-finish-title" data-auto-finish="true">
-        <div class="modal wide">
+        <div class="modal wide auto-finish-modal">
             <p class="eyebrow">@Engine.Rules.Name · @(autoFinish.CompletedRound). tur sonu · Hedef @State.TargetWealth.ToString("N0") TL</p>
             <h2 id="auto-finish-title" class="winner-headline">@autoFinish.TargetWinAnnouncement</h2>
-
-            <p class="muted">
-                En yüksek net servet: <strong>@autoFinish.TopWealth.ToString("N0") TL</strong>.
+            <p class="auto-finish-amount" data-auto-finish-amount="true">
+                En yüksek net servet: <strong>@autoFinish.TopWealth.ToString("N0") TL</strong>
+            </p>
+            <p class="muted auto-finish-note">
                 Oturum elle onay beklemeden tasfiye edilip kazanan kaydıyla anılara kaydediliyor, anı dosyası indiriliyor ve kutlama başlatılıyor…
             </p>
 
@@ -323,6 +323,9 @@ else if (_showEnd)
     private GameState State => Engine.State;
     private string ThemeToggleLabel => _isDark ? "Açık temaya geç" : "Koyu temaya geç";
     private int OwnedCount => State.Properties.Count(p => p.HasOwner);
+    private string BoardWealthCaption => Engine.Rules.HasWealthTarget
+        ? $"Miras net serveti: nakit + mülk (%{Engine.Rules.PropertyValuePercent}) + ev/konak (%{Engine.Rules.StructureWealthPercent}) − ipotek kaldırma · azalan"
+        : "Nakit + mülklerin tam tapu fiyatı · azalan";
     private string BankerName => Engine.GetPlayer(Engine.BankerPlayerId)?.Name ?? "Bankacı";
     private string LastUndoText => Engine.UndoDescriptions.FirstOrDefault() ?? "Son işlemi geri al";
 
@@ -433,7 +436,7 @@ else if (_showEnd)
         _wealthByPlayer = Engine.Rules.ShowsWealth
             ? Engine.GetStandings().ToDictionary(w => w.PlayerId)
             : new Dictionary<int, WealthBreakdown>();
-        _boardStanding = WealthCalculator.CalculateBoardStanding(State.Players, State.Properties);
+        _boardStanding = WealthCalculator.CalculateBoardStanding(State.Players, State.Properties, Engine.Rules);
     }
 
     private WealthBreakdown? WealthOf(int playerId) =>
@@ -649,18 +652,6 @@ else if (_showEnd)
         {
             // Kutlama efekti çalışmasa da anı kaydı ve indirme süreci etkilenmez.
         }
-    }
-
-    private async Task RequestNewSessionAsync()
-    {
-        bool confirmed = await Session.ConfirmAsync("Mevcut oturum anılara kaydedilmeden sıfırlansın mı? Geçmiş korunur.");
-        if (!confirmed)
-            return;
-
-        await Photos.MarkCarriedOverAsync();
-        Engine.PrepareNewSession();
-        _tab = "oyuncular";
-        _message = null;
     }
 
     private Task ExportAsync() => Exporter.ExportSessionAsync();

@@ -3,20 +3,31 @@
 @if (BoardRows is not null)
 {
     <div class="wealth-table-wrap">
-        <table class="wealth-table board-wealth-table">
+        <table class="wealth-table board-wealth-table" data-wealth-kind="@(BoardUsesNetWealth ? "net-servet" : "tam-fiyat")">
             <thead>
                 <tr>
                     <th>Oyuncu</th>
                     <th class="num">Nakit</th>
-                    <th class="num" title="Sahip olunan mülklerin şablondaki tapu fiyatı (Price) toplamı">Mülk</th>
-                    <th class="num">Toplam</th>
+                    @if (BoardUsesNetWealth)
+                    {
+                        <th class="num" title="Miras net serveti: mülk değeri">Mülk (%@BoardPropertyPercent)</th>
+                        <th class="num">Ev/Konak (%@BoardStructurePercent)</th>
+                        <th class="num">İpotek −</th>
+                        <th class="num" title="Hedef kontrolü ve kazanan seçimiyle aynı net servet">Toplam</th>
+                    }
+                    else
+                    {
+                        <th class="num" title="Sahip olunan mülklerin şablondaki tam tapu fiyatı (Price) toplamı">Mülk</th>
+                        <th class="num">Toplam</th>
+                    }
                 </tr>
             </thead>
             <tbody>
                 @for (int i = 0; i < BoardRows.Count; i++)
                 {
                     var row = BoardRows[i];
-                    <tr class="@(i == 0 ? "leader" : "")" data-player-id="@row.PlayerId">
+                    bool isLeader = i == 0 || (BoardUsesNetWealth && row.Total == BoardRows[0].Total);
+                    <tr class="@(isLeader ? "leader" : "")" data-player-id="@row.PlayerId">
                         <td>
                             <span class="wealth-player">
                                 <span class="wealth-rank">@(i + 1)</span>
@@ -24,7 +35,16 @@
                             </span>
                         </td>
                         <td class="num">@row.Balance.ToString("N0")</td>
-                        <td class="num" title="@row.PropertyCount mülk · tapu fiyatı toplamı">@row.PropertyValue.ToString("N0")</td>
+                        @if (BoardUsesNetWealth)
+                        {
+                            <td class="num" title="@row.PropertyCount mülk · %@row.PropertyValuePercent değer">@row.PropertyValue.ToString("N0")</td>
+                            <td class="num">@row.StructureValue.ToString("N0")</td>
+                            <td class="num">@(row.MortgageCost > 0 ? "−" + row.MortgageCost.ToString("N0") : "0")</td>
+                        }
+                        else
+                        {
+                            <td class="num" title="@row.PropertyCount mülk · tam tapu fiyatı toplamı">@row.PropertyValue.ToString("N0")</td>
+                        }
                         <td class="num net">@row.Total.ToString("N0") TL</td>
                     </tr>
                 }
@@ -75,11 +95,15 @@ else
 }
 
 @code {
-    /// <summary>Verilirse canlı Servet Tablosu (nakit + tapu fiyatı) basılır; null ise tasfiye dökümü.</summary>
+    /// <summary>Verilirse canlı Servet Tablosu (Miras'ta net servet, Klasik/Yıldırım'da tam tapu fiyatı) basılır; null ise tasfiye dökümü.</summary>
     [Parameter] public IReadOnlyList<BoardWealthEntry>? BoardRows { get; set; }
 
     [Parameter] public IReadOnlyList<WealthBreakdown> Standings { get; set; } = Array.Empty<WealthBreakdown>();
     [Parameter] public IReadOnlyList<int> WinnerIds { get; set; } = Array.Empty<int>();
+
+    private bool BoardUsesNetWealth => BoardRows?.Any(r => r.UsesNetWealth) == true;
+    private int BoardPropertyPercent => BoardRows?.FirstOrDefault()?.PropertyValuePercent ?? 100;
+    private int BoardStructurePercent => BoardRows?.FirstOrDefault()?.StructureValuePercent ?? 0;
 
     private int PropertyPercent => Standings.FirstOrDefault()?.PropertyValuePercent ?? 0;
     private int StructurePercent => Standings.FirstOrDefault()?.StructureValuePercent ?? 0;
