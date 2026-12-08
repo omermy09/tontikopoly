@@ -210,7 +210,8 @@ jobs:
           {
               // Hedef 2.400: Mehmet'in tam tapu toplamı 2.470 (>= 2.400) ama net serveti 2.279 (< 2.400).
               var (e, a, b) = Start(GameMode.Miras, 2400);
-              e.BankTransaction(a, 500, "nakit");
+              e.BankTransaction(a, 500, "nakit");         // Ayşe nakit 2.000
+              e.BankTransaction(b, 200, "nakit");         // Mehmet nakit 1.700
               e.AssignProperty(39, b);                    // 400 -> %80 = 320
               e.AssignProperty(1, b);                     // 60  -> %80 = 48
               e.AssignProperty(3, b);                     // 60  -> %80 = 48 (Kahverengi set)
@@ -349,13 +350,14 @@ jobs:
           {
               var (e, a, b) = Start(GameMode.Yildirim, rounds: 2);
               Check(e.Rules.HasRoundLimit && !e.Rules.HasWealthTarget && e.Rules.PropertyValuePercent == 75 && e.Rules.StructureWealthPercent == 50, "Yıldırım oranları %75/%50");
+              e.BankTransaction(b, 400, "bankacı geçişlerini eşitle"); // iki geçiş +400 sonrası ikisi de 1.900
               e.PassStart(a);
               Check(e.IsFinalRound && e.State.CurrentRound == 2 && !e.IsFinishPending, "Yıldırım son tur uyarısı");
               e.PassStart(a);
               var finish = e.State.PendingFinish!;
               Check(!finish.AutoFinish && finish.IsTie, "Yıldırım eşitlikte AutoFinish=false kalır");
               Check(e.ContinueAfterTie().Success && e.State.IsOvertime && e.State.CurrentRound == 3 && !e.IsFinishPending, "Yıldırım 1 tur uzatma çalışır");
-              e.BankTransaction(b, 100, "lider");
+              e.BankTransaction(b, 400, "lider"); // Mehmet 2.300 > Ayşe 1.900 + 200 geçiş = 2.100
               e.PassStart(a);
               Check(e.State.PendingFinish is { AutoFinish: false, IsTie: false }, "Yıldırım uzatma sonunda da manuel tasfiye onayı korunur");
               var mem = e.LiquidateAndEndSession()!;
