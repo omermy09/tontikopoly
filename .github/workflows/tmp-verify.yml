@@ -537,25 +537,58 @@ jobs:
           set -euo pipefail
           dotnet publish src/TontikMonopoly.Web/TontikMonopoly.Web.csproj -c Release -o publish -warnaserror
 
+          : >/tmp/e2e-trace.log
+          : >/tmp/e2e-run.log
+          : >/tmp/e2e-npm.log
+          SERVER_PID=""
+          cleanup() {
+            rc=$?
+            if [ -n "$SERVER_PID" ]; then kill "$SERVER_PID" 2>/dev/null || true; fi
+            if [ "$rc" -ne 0 ]; then
+              if grep -q '::error title=' /tmp/e2e-run.log 2>/dev/null; then
+                grep '::error title=' /tmp/e2e-run.log | head -2
+              else
+                TRACE="$(tail -n 6 /tmp/e2e-trace.log | tr '\n' '|' | tr '%' '_' | head -c 500)"
+                OUT="$(tail -n 10 /tmp/e2e-run.log /tmp/e2e-npm.log 2>/dev/null | tr '\n' ' ' | tr '%' '_' | head -c 700)"
+                echo "::error title=E2E Adim Tanisi::rc=$rc iz=$TRACE cikti=$OUT"
+              fi
+            fi
+          }
+          trap cleanup EXIT
+          trap 'echo "LINE $LINENO: $BASH_COMMAND" >>/tmp/e2e-trace.log' DEBUG
           cp publish/wwwroot/index.html publish/wwwroot/404.html
           node --check publish/wwwroot/sw.js
           mkdir -p /tmp/e2e
           cd /tmp/e2e
           npm init -y >/dev/null
-          npm install --no-audit --no-fund playwright-core@latest >/dev/null
-          export CHROME_BIN="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
-          echo "Chrome: $CHROME_BIN ($($CHROME_BIN --version))"
+          npm install --no-audit --no-fund playwright-core@latest >/tmp/e2e-npm.log 2>&1
+          SYSTEM_CHROME="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser || true)"
+          if [ -n "$SYSTEM_CHROME" ]; then
+            export CHROME_BIN="$SYSTEM_CHROME"
+            echo "::notice title=Tarayici::Sistem tarayicisi: $SYSTEM_CHROME"
+          else
+            /tmp/e2e/node_modules/.bin/playwright-core install --with-deps chromium >>/tmp/e2e-npm.log 2>&1
+            echo "::notice title=Tarayici::Playwright Chromium kuruldu"
+          fi
+          trap - DEBUG
           python3 /tmp/serve.py "$GITHUB_WORKSPACE/publish/wwwroot" 4173 >/tmp/tontik-serve.log 2>&1 &
           SERVER_PID=$!
-          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          READY=0
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:4173/tontikopoly/ >/dev/null 2>&1; then break; fi
+            if curl -fsS http://127.0.0.1:4173/tontikopoly/ >/dev/null 2>&1; then READY=1; break; fi
             sleep 1
           done
+          [ "$READY" = "1" ]
           cd /tmp/e2e
-          node /tmp/e2e/e2e.mjs
+          set +e
+          node /tmp/e2e/e2e.mjs >/tmp/e2e-run.log 2>&1
+          E2E_RC=$?
+          set -e
+          echo "::notice title=E2E Paket Ozeti::$(grep -E '^(PASS|FAIL) S' /tmp/e2e-run.log | tr '\n' '|' | tr '%' '_' | head -c 1000)"
+          if [ "$E2E_RC" -ne 0 ]; then exit "$E2E_RC"; fi
+          grep '::notice title=E2E::' /tmp/e2e-run.log
           if [ -s /tmp/tontik-http-errors.log ]; then
-            echo "::error title=Statik Sunucu::4xx/5xx istekleri: $(tr '\n' ' ' < /tmp/tontik-http-errors.log | head -c 400)"
+            echo "::error title=Statik Sunucu::4xx/5xx istekleri: $(tr '\n' ' ' < /tmp/tontik-http-errors.log | tr '%' '_' | head -c 400)"
             exit 1
           fi
           echo "::notice title=Statik Sunucu::/tontikopoly/ 4xx/5xx kaydi 0"
@@ -1239,25 +1272,58 @@ jobs:
           }
           process.exit(ok ? 0 : 1);
           TONTIK_E2E
+          : >/tmp/e2e-trace.log
+          : >/tmp/e2e-run.log
+          : >/tmp/e2e-npm.log
+          SERVER_PID=""
+          cleanup() {
+            rc=$?
+            if [ -n "$SERVER_PID" ]; then kill "$SERVER_PID" 2>/dev/null || true; fi
+            if [ "$rc" -ne 0 ]; then
+              if grep -q '::error title=' /tmp/e2e-run.log 2>/dev/null; then
+                grep '::error title=' /tmp/e2e-run.log | head -2
+              else
+                TRACE="$(tail -n 6 /tmp/e2e-trace.log | tr '\n' '|' | tr '%' '_' | head -c 500)"
+                OUT="$(tail -n 10 /tmp/e2e-run.log /tmp/e2e-npm.log 2>/dev/null | tr '\n' ' ' | tr '%' '_' | head -c 700)"
+                echo "::error title=E2E Adim Tanisi::rc=$rc iz=$TRACE cikti=$OUT"
+              fi
+            fi
+          }
+          trap cleanup EXIT
+          trap 'echo "LINE $LINENO: $BASH_COMMAND" >>/tmp/e2e-trace.log' DEBUG
           cp publish/wwwroot/index.html publish/wwwroot/404.html
           node --check publish/wwwroot/sw.js
           mkdir -p /tmp/e2e
           cd /tmp/e2e
           npm init -y >/dev/null
-          npm install --no-audit --no-fund playwright-core@latest >/dev/null
-          export CHROME_BIN="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
-          echo "Chrome: $CHROME_BIN ($($CHROME_BIN --version))"
+          npm install --no-audit --no-fund playwright-core@latest >/tmp/e2e-npm.log 2>&1
+          SYSTEM_CHROME="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser || true)"
+          if [ -n "$SYSTEM_CHROME" ]; then
+            export CHROME_BIN="$SYSTEM_CHROME"
+            echo "::notice title=Tarayici::Sistem tarayicisi: $SYSTEM_CHROME"
+          else
+            /tmp/e2e/node_modules/.bin/playwright-core install --with-deps chromium >>/tmp/e2e-npm.log 2>&1
+            echo "::notice title=Tarayici::Playwright Chromium kuruldu"
+          fi
+          trap - DEBUG
           python3 /tmp/serve.py "$GITHUB_WORKSPACE/publish/wwwroot" 4173 >/tmp/tontik-serve.log 2>&1 &
           SERVER_PID=$!
-          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          READY=0
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:4173/tontikopoly/ >/dev/null 2>&1; then break; fi
+            if curl -fsS http://127.0.0.1:4173/tontikopoly/ >/dev/null 2>&1; then READY=1; break; fi
             sleep 1
           done
+          [ "$READY" = "1" ]
           cd /tmp/e2e
-          node /tmp/e2e/e2e.mjs
+          set +e
+          node /tmp/e2e/e2e.mjs >/tmp/e2e-run.log 2>&1
+          E2E_RC=$?
+          set -e
+          echo "::notice title=E2E Paket Ozeti::$(grep -E '^(PASS|FAIL) S' /tmp/e2e-run.log | tr '\n' '|' | tr '%' '_' | head -c 1000)"
+          if [ "$E2E_RC" -ne 0 ]; then exit "$E2E_RC"; fi
+          grep '::notice title=E2E::' /tmp/e2e-run.log
           if [ -s /tmp/tontik-http-errors.log ]; then
-            echo "::error title=Statik Sunucu::4xx/5xx istekleri: $(tr '\n' ' ' < /tmp/tontik-http-errors.log | head -c 400)"
+            echo "::error title=Statik Sunucu::4xx/5xx istekleri: $(tr '\n' ' ' < /tmp/tontik-http-errors.log | tr '%' '_' | head -c 400)"
             exit 1
           fi
           echo "::notice title=Statik Sunucu::/tontikopoly/ 4xx/5xx kaydi 0"
