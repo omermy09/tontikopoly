@@ -217,7 +217,7 @@ jobs:
           static IReadOnlyList<BoardWealthEntry> Board(GameEngine e) =>
               WealthCalculator.CalculateBoardStanding(e.State.Players, e.State.Properties, e.Rules);
 
-          static void AssertMirasBoardParity(GameEngine e, string label)
+          void AssertMirasBoardParity(GameEngine e, string label)
           {
               var rows = Board(e);
               var standings = e.GetStandings();
