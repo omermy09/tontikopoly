@@ -694,7 +694,11 @@ jobs:
                   connected: true
                 });
               };
-              new MutationObserver(scanAutoFinish).observe(document.documentElement, { childList: true, subtree: true });
+              try {
+                // addInitScript <html> oluşmadan da çalışabilir; document her zaman geçerli bir Node'dur.
+                new MutationObserver(scanAutoFinish).observe(document, { childList: true, subtree: true });
+                document.addEventListener('DOMContentLoaded', scanAutoFinish, { once: true });
+              } catch { /* gözlemci kurulamazsa indirme kancasındaki bekleme yine pencereyi görünür tutar */ }
 
               const hook = () => {
                 const t = window.tontik;
