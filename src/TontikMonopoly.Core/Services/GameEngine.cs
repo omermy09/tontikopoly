@@ -170,7 +170,7 @@ public class GameEngine
 
         State.Players.Add(player);
         AddLog(GameActionType.PlayerAdded, player.Id,
-            $"Oyuncu '{player.Name}' eklendi. Başlangıç bakiyesi: {StartMoney} TL", -1, StartMoney);
+            $"Oyuncu '{player.Name}' eklendi. Başlangıç bakiyesi: {StartMoney:N0} TL", -1, StartMoney);
         NotifyStateChanged();
         return player;
     }
@@ -227,7 +227,7 @@ public class GameEngine
                 : Rules.Name;
 
         AddLog(GameActionType.SessionStart, -1,
-            $"Oturum başladı. Tahta: {State.BoardName}. Mod: {modeNote}. {State.Players.Count} oyuncu, başlangıç bakiyesi {StartMoney} TL.");
+            $"Oturum başladı. Tahta: {State.BoardName}. Mod: {modeNote}. {State.Players.Count} oyuncu, başlangıç bakiyesi {StartMoney:N0} TL.");
         NotifyStateChanged();
         return true;
     }
@@ -333,7 +333,7 @@ public class GameEngine
         _undoStack.Clear();
 
         AddLog(GameActionType.TemplateChanged, -1,
-            $"Tahta şablonu uygulandı: {State.BoardName} (başlangıç {StartMoney} TL, geçiş +{PassStartBonus} TL, Kodes çıkışı {KodesFine} TL).");
+            $"Tahta şablonu uygulandı: {State.BoardName} (başlangıç {StartMoney:N0} TL, geçiş +{PassStartBonus:N0} TL, Kodes çıkışı {KodesFine:N0} TL).");
         NotifyStateChanged();
         return OperationResult.Ok($"{State.BoardName} şablonu uygulandı.");
     }
@@ -397,7 +397,7 @@ public class GameEngine
             return OperationResult.Fail(FinishPendingMessage);
 
         bool advancesRound = Rules.TracksRounds && player.Id == BankerPlayerId;
-        string undoText = $"{player.Name}: Başlangıç geçişi +{PassStartBonus} TL" +
+        string undoText = $"{player.Name}: Başlangıç geçişi +{PassStartBonus:N0} TL" +
             (advancesRound ? " (tur ilerletme)" : "");
         PushUndo(undoText, advancesRound);
 
@@ -405,11 +405,11 @@ public class GameEngine
         string roundNote = advancesRound ? AdvanceRound() : "";
 
         AddLog(GameActionType.PassStart, playerId,
-            $"{player.Name} Başlangıçtan geçti: +{PassStartBonus} TL.{roundNote}",
+            $"{player.Name} Başlangıçtan geçti: +{PassStartBonus:N0} TL.{roundNote}",
             -1, PassStartBonus);
 
         NotifyStateChanged();
-        return OperationResult.Ok($"{player.Name} +{PassStartBonus} TL geçiş aldı.{roundNote}");
+        return OperationResult.Ok($"{player.Name} +{PassStartBonus:N0} TL geçiş aldı.{roundNote}");
     }
 
     public OperationResult ContinueAfterTie()
@@ -538,11 +538,11 @@ public class GameEngine
             return OperationResult.Fail("Tutar 0 olamaz.");
 
         string note = string.IsNullOrWhiteSpace(description) ? "Bakiye düzeltmesi" : description.Trim();
-        PushUndo($"{player.Name}: {note} ({amount:+#;-#;0} TL)");
+        PushUndo($"{player.Name}: {note} ({GameData.SignedTl(amount)})");
 
         player.Balance += amount;
         AddLog(GameActionType.BankTransaction, playerId,
-            $"{player.Name}: {note} ({amount:+#;-#;0} TL)", -1, amount);
+            $"{player.Name}: {note} ({GameData.SignedTl(amount)})", -1, amount);
 
         NotifyStateChanged();
         return OperationResult.Ok(BalanceMessage(player));
@@ -562,7 +562,7 @@ public class GameEngine
         if (amount <= 0)
             return OperationResult.Fail("Tutar 0'dan büyük olmalı.");
 
-        PushUndo($"{from.Name} → {to.Name}: {amount} TL");
+        PushUndo($"{from.Name} → {to.Name}: {amount:N0} TL");
         from.Balance -= amount;
         to.Balance += amount;
 
@@ -608,11 +608,11 @@ public class GameEngine
         if (!player.IsInKodes)
             return OperationResult.Fail("Oyuncu Kodes'te değil.");
 
-        PushUndo($"{player.Name}: Kodes çıkışı {KodesFine} TL");
+        PushUndo($"{player.Name}: Kodes çıkışı {KodesFine:N0} TL");
         player.Balance -= KodesFine;
         player.IsInKodes = false;
         AddLog(GameActionType.KodesFine, playerId,
-            $"{player.Name} {KodesFine} TL ödeyerek Kodes'ten çıktı.", -1, -KodesFine);
+            $"{player.Name} {KodesFine:N0} TL ödeyerek Kodes'ten çıktı.", -1, -KodesFine);
 
         NotifyStateChanged();
         return OperationResult.Ok(BalanceMessage(player));
@@ -711,7 +711,7 @@ public class GameEngine
         bool releasing = ownerId is null;
         string action = newOwner is null
             ? $"{property.Name}: sahipsiz yapıldı"
-            : $"{property.Name} → {newOwner.Name}" + (chargePrice ? $" ({property.Price} TL düşüldü)" : "");
+            : $"{property.Name} → {newOwner.Name}" + (chargePrice ? $" ({property.Price:N0} TL düşüldü)" : "");
         PushUndo(action);
 
         if (property.OwnerId is int oldOwnerId)
@@ -738,7 +738,7 @@ public class GameEngine
         }
         else
         {
-            string priceNote = chargePrice ? $" Bedel: {property.Price} TL." : "";
+            string priceNote = chargePrice ? $" Bedel: {property.Price:N0} TL." : "";
             AddLog(GameActionType.PropertyAssign, newOwner!.Id,
                 $"{newOwner.Name} '{property.Name}' mülkünü devraldı.{priceNote}", propertyId,
                 chargePrice ? -property.Price : 0);
@@ -777,7 +777,7 @@ public class GameEngine
 
         string built = property.IsKonak ? "konak" : $"{property.Houses} ev";
         AddLog(GameActionType.HousePurchase, owner.Id,
-            $"{owner.Name} '{property.Name}' için {built} kurdu. Maliyet: {property.HouseCost} TL.",
+            $"{owner.Name} '{property.Name}' için {built} kurdu. Maliyet: {property.HouseCost:N0} TL.",
             propertyId, -property.HouseCost);
 
         NotifyStateChanged();
@@ -800,16 +800,16 @@ public class GameEngine
             return OperationResult.Confirm($"Eşit inşa kuralı: '{property.Name}' için diğer mülklerde daha çok ev var. Yine de satılsın mı?");
 
         int refund = property.HouseCost * GameData.HouseSaleRefundPercent / 100;
-        PushUndo($"{property.Name}: ev/konak satıldı ({refund} TL)");
+        PushUndo($"{property.Name}: ev/konak satıldı ({refund:N0} TL)");
         owner.Balance += refund;
         property.Houses--;
 
         AddLog(GameActionType.HouseSale, owner.Id,
-            $"{owner.Name} '{property.Name}' için ev/konak sattı. İade: {refund} TL.",
+            $"{owner.Name} '{property.Name}' için ev/konak sattı. İade: {refund:N0} TL.",
             propertyId, refund);
 
         NotifyStateChanged();
-        return OperationResult.Ok($"{property.Name}: iade {refund} TL.");
+        return OperationResult.Ok($"{property.Name}: iade {refund:N0} TL.");
     }
 
     public OperationResult MortgageProperty(int propertyId)
@@ -826,14 +826,14 @@ public class GameEngine
             return OperationResult.Fail("Renk grubunda ev/konak varken ipotek edilemez.");
 
         int value = property.MortgageValue;
-        PushUndo($"{property.Name}: ipotek ({value} TL)");
+        PushUndo($"{property.Name}: ipotek ({value:N0} TL)");
         property.IsMortgaged = true;
         owner.Balance += value;
         AddLog(GameActionType.Mortgage, owner.Id,
-            $"{owner.Name} '{property.Name}' mülkünü ipotek etti. Alınan: {value} TL.", propertyId, value);
+            $"{owner.Name} '{property.Name}' mülkünü ipotek etti. Alınan: {value:N0} TL.", propertyId, value);
 
         NotifyStateChanged();
-        return OperationResult.Ok($"{property.Name} ipotek edildi: +{value} TL.");
+        return OperationResult.Ok($"{property.Name} ipotek edildi: +{value:N0} TL.");
     }
 
     public OperationResult UnmortgageProperty(int propertyId)
@@ -848,16 +848,16 @@ public class GameEngine
             return OperationResult.Fail("Mülk ipotekli değil.");
 
         int cost = property.UnmortgageCost;
-        PushUndo($"{property.Name}: ipotek kaldırıldı ({cost} TL)");
+        PushUndo($"{property.Name}: ipotek kaldırıldı ({cost:N0} TL)");
         owner.Balance -= cost;
         property.IsMortgaged = false;
         AddLog(GameActionType.Unmortgage, owner.Id,
-            $"{owner.Name} '{property.Name}' ipoteğini kaldırdı. Maliyet: {cost} TL (+%{GameData.UnmortgageFeePercent} işlem ücreti dahil).",
+            $"{owner.Name} '{property.Name}' ipoteğini kaldırdı. Maliyet: {cost:N0} TL (+%{GameData.UnmortgageFeePercent} işlem ücreti dahil).",
             propertyId, -cost);
 
         NotifyStateChanged();
         string warning = owner.Balance < 0 ? " Bakiye eksiye düştü." : "";
-        return OperationResult.Ok($"{property.Name} ipoteği kaldırıldı: -{cost} TL.{warning}");
+        return OperationResult.Ok($"{property.Name} ipoteği kaldırıldı: -{cost:N0} TL.{warning}");
     }
 
     public OperationResult SellPropertyToKamuFonu(int propertyId)
@@ -874,16 +874,16 @@ public class GameEngine
             return OperationResult.Fail("Önce ev/konak satılmalı.");
 
         int saleValue = GetKamuFonuSaleValue(property);
-        PushUndo($"{property.Name}: Kamu Fonu'na satıldı ({saleValue} TL)");
+        PushUndo($"{property.Name}: Kamu Fonu'na satıldı ({saleValue:N0} TL)");
         owner.Balance += saleValue;
         owner.RemoveProperty(propertyId);
         property.OwnerId = null;
         AddLog(GameActionType.KamuFonuSale, owner.Id,
-            $"{owner.Name} '{property.Name}' mülkünü Kamu Fonu'na sattı. Alınan: {saleValue} TL (%{Rules.PropertyValuePercent}).",
+            $"{owner.Name} '{property.Name}' mülkünü Kamu Fonu'na sattı. Alınan: {saleValue:N0} TL (%{Rules.PropertyValuePercent}).",
             propertyId, saleValue);
 
         NotifyStateChanged();
-        return OperationResult.Ok($"{property.Name} Kamu Fonu'na satıldı: +{saleValue} TL.");
+        return OperationResult.Ok($"{property.Name} Kamu Fonu'na satıldı: +{saleValue:N0} TL.");
     }
 
     #endregion
@@ -955,7 +955,7 @@ public class GameEngine
         {
             int boosted = (int)Math.Ceiling(baseAmount * GameData.UgrakNoktasiCardRentPercent / 100.0);
             return new RentQuote(boosted,
-                $"{property.Name} — {ownedCount} Uğrak Noktası, Nasip 1.5 kat: {boosted:N0} TL");
+                $"{property.Name} — {ownedCount} Uğrak Noktası, Nasip {GameData.RatioText(GameData.UgrakNoktasiCardRentPercent)} kat: {boosted:N0} TL");
         }
 
         return new RentQuote(baseAmount,
@@ -998,7 +998,7 @@ public class GameEngine
         if (amount <= 0)
             return OperationResult.Fail("Kira tutarı 0'dan büyük olmalı.");
 
-        PushUndo($"{payer.Name} → {owner.Name}: {amount} TL kira ({property.Name})");
+        PushUndo($"{payer.Name} → {owner.Name}: {amount:N0} TL kira ({property.Name})");
         payer.Balance -= amount;
         owner.Balance += amount;
 
@@ -1084,13 +1084,13 @@ public class GameEngine
                 int others = OtherPlayers(player).Count;
                 int totalPaid = others * card.MoneyAmount;
                 return new CardPreview(CardEffect.Money, -totalPaid,
-                    $"Diğer her oyuncuya {card.MoneyAmount:N0} TL öder ({others} × {card.MoneyAmount} = {totalPaid:N0} TL).");
+                    $"Diğer her oyuncuya {card.MoneyAmount:N0} TL öder ({others} × {card.MoneyAmount:N0} = {totalPaid:N0} TL).");
 
             case CardActionType.ReceiveFromEach:
                 int givers = OtherPlayers(player).Count;
                 int totalReceived = givers * card.MoneyAmount;
                 return new CardPreview(CardEffect.Money, totalReceived,
-                    $"Diğer her oyuncudan {card.MoneyAmount:N0} TL alır ({givers} × {card.MoneyAmount} = {totalReceived:N0} TL).");
+                    $"Diğer her oyuncudan {card.MoneyAmount:N0} TL alır ({givers} × {card.MoneyAmount:N0} = {totalReceived:N0} TL).");
 
             case CardActionType.GoToKodes:
                 return new CardPreview(CardEffect.Kodes, 0,
@@ -1223,9 +1223,9 @@ public class GameEngine
     private string RepairExplanation(Player player, Card card, int total)
     {
         var (houses, konak) = CountStructures(player);
-        string detail = $"Tadilat masrafı: {houses} ev × {card.HouseCost}";
+        string detail = $"Tadilat masrafı: {houses} ev × {card.HouseCost:N0}";
         if (konak > 0)
-            detail += $" + {konak} konak × {card.HotelCost}";
+            detail += $" + {konak} konak × {card.HotelCost:N0}";
         return $"{detail} = {total:N0} TL öder.";
     }
 

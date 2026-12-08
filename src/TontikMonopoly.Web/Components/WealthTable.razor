@@ -1,45 +1,83 @@
-@* Tasfiye döküm tablosu: bitiş modalında ve anı detayında ortak kullanılır. *@
+@* Tasfiye dökümü (bitiş modalı / anı detayı) veya BoardRows verildiğinde canlı Servet Tablosu. *@
 
-<div class="wealth-table-wrap">
-    <table class="wealth-table">
-        <thead>
-            <tr>
-                <th>Oyuncu</th>
-                <th class="num">Bakiye</th>
-                <th class="num">Mülk (%@PropertyPercent)</th>
-                <th class="num">Ev/Konak (%@StructurePercent)</th>
-                <th class="num">İpotek −</th>
-                <th class="num">Net Servet</th>
-            </tr>
-        </thead>
-        <tbody>
-            @for (int i = 0; i < Standings.Count; i++)
-            {
-                var row = Standings[i];
-                bool isWinner = WinnerIds.Contains(row.PlayerId);
-                <tr class="@(isWinner ? "winner" : "")">
-                    <td>
-                        <span class="wealth-player">
-                            <span class="wealth-rank">@(i + 1)</span>
-                            <strong>@row.PlayerName</strong>
-                            @if (isWinner)
-                            {
-                                <span class="badge">@(WinnerIds.Count > 1 ? "Ortak Kazanan" : "Kazanan")</span>
-                            }
-                        </span>
-                    </td>
-                    <td class="num">@row.Balance.ToString("N0")</td>
-                    <td class="num">+@row.PropertyValue.ToString("N0")</td>
-                    <td class="num">+@row.StructureValue.ToString("N0")</td>
-                    <td class="num">@(row.MortgageCost > 0 ? "−" + row.MortgageCost.ToString("N0") : "0")</td>
-                    <td class="num net">@row.NetWealth.ToString("N0") TL</td>
+@if (BoardRows is not null)
+{
+    <div class="wealth-table-wrap">
+        <table class="wealth-table board-wealth-table">
+            <thead>
+                <tr>
+                    <th>Oyuncu</th>
+                    <th class="num">Nakit</th>
+                    <th class="num" title="Sahip olunan mülklerin şablondaki tapu fiyatı (Price) toplamı">Mülk</th>
+                    <th class="num">Toplam</th>
                 </tr>
-            }
-        </tbody>
-    </table>
-</div>
+            </thead>
+            <tbody>
+                @for (int i = 0; i < BoardRows.Count; i++)
+                {
+                    var row = BoardRows[i];
+                    <tr class="@(i == 0 ? "leader" : "")" data-player-id="@row.PlayerId">
+                        <td>
+                            <span class="wealth-player">
+                                <span class="wealth-rank">@(i + 1)</span>
+                                <strong>@row.PlayerName</strong>
+                            </span>
+                        </td>
+                        <td class="num">@row.Balance.ToString("N0")</td>
+                        <td class="num" title="@row.PropertyCount mülk · tapu fiyatı toplamı">@row.PropertyValue.ToString("N0")</td>
+                        <td class="num net">@row.Total.ToString("N0") TL</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+else
+{
+    <div class="wealth-table-wrap">
+        <table class="wealth-table">
+            <thead>
+                <tr>
+                    <th>Oyuncu</th>
+                    <th class="num">Bakiye</th>
+                    <th class="num">Mülk (%@PropertyPercent)</th>
+                    <th class="num">Ev/Konak (%@StructurePercent)</th>
+                    <th class="num">İpotek −</th>
+                    <th class="num">Net Servet</th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (int i = 0; i < Standings.Count; i++)
+                {
+                    var row = Standings[i];
+                    bool isWinner = WinnerIds.Contains(row.PlayerId);
+                    <tr class="@(isWinner ? "winner" : "")">
+                        <td>
+                            <span class="wealth-player">
+                                <span class="wealth-rank">@(i + 1)</span>
+                                <strong>@row.PlayerName</strong>
+                                @if (isWinner)
+                                {
+                                    <span class="badge">@(WinnerIds.Count > 1 ? "Ortak Kazanan" : "Kazanan")</span>
+                                }
+                            </span>
+                        </td>
+                        <td class="num">@row.Balance.ToString("N0")</td>
+                        <td class="num">+@row.PropertyValue.ToString("N0")</td>
+                        <td class="num">+@row.StructureValue.ToString("N0")</td>
+                        <td class="num">@(row.MortgageCost > 0 ? "−" + row.MortgageCost.ToString("N0") : "0")</td>
+                        <td class="num net">@row.NetWealth.ToString("N0") TL</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
 
 @code {
+    /// <summary>Verilirse canlı Servet Tablosu (nakit + tapu fiyatı) basılır; null ise tasfiye dökümü.</summary>
+    [Parameter] public IReadOnlyList<BoardWealthEntry>? BoardRows { get; set; }
+
     [Parameter] public IReadOnlyList<WealthBreakdown> Standings { get; set; } = Array.Empty<WealthBreakdown>();
     [Parameter] public IReadOnlyList<int> WinnerIds { get; set; } = Array.Empty<int>();
 

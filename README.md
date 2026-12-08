@@ -25,7 +25,7 @@ Tahta, piyonlar ve zar masada kalır; para, tapu, kira, kart ve oyun özeti Tont
 3. **2–6 oyuncu** ekleyin. İsterseniz her oyuncu için kamerayla fotoğraf çekin veya galeriden seçin (fotoğraf eklemezseniz ismin baş harfi kullanılır).
 4. **Oturumu Başlat**'a dokunun. Yıldırım ve Miras'ta **ilk sıradaki oyuncu bankacıdır** ve tur sayacını ilerletir.
 5. Oyun boyunca beş sekmeyi kullanın: **Oyuncular · Emlak · Kartlar · Günlük · Geçmiş**.
-6. Oyun bitince **Oturumu Bitir** deyin: özet Geçmiş'e kaydedilir ve o günün **anı dosyası (JSON)** cihazınıza indirilir.
+6. Oyun bitince **Oturumu Bitir** deyin: özet Geçmiş'e kaydedilir ve o günün **anı dosyası (JSON)** cihazınıza indirilir. Bir kazanan seçildiyse 2–6 saniye arası rastgele gecikmeyle kısa bir konfeti ve kısık, kısa bir kutlama sesi çalar (“Kazanan yok” seçilirse kutlama yapılmaz).
 
 ### Kendi Tontikopoly'nizi yapın
 
@@ -84,13 +84,15 @@ Aşağıdaki ad ve tutarlar **varsayılan şablonun** değerleridir; şablonu ö
 
 - **Tahta düzenleyici:** Arama, kare türü filtreleri ve “Yalnızca değiştirilenler” görünümü; satır içi hızlı ad düzenleme; ipotek / ipotek kaldırma / Kamu Fonu satış tutarlarının canlı özeti; taslak olarak JSON indirme ve kaydetmeden vazgeçme.
 - **Oyuncular sekmesi:** Fotoğraf veya baş harf avatarı, isim düzenleme, hızlı tutarlar (`+10`…`+500`), açıklamalı serbest ekleme/ödeme, oyuncular arası transfer, Kodes ve çıkış kartı düğmeleri, iflas işareti ve modlu oyunlarda **canlı net servet**.
-- **Emlak sekmesi:** Renk gruplarına ayrılmış 40 kare, mülk detay penceresi, sahiplik atama (isteğe bağlı bedel düşümü), ev/konak kurma–satma, ipotek işlemleri ve Kamu Fonu'na satış. **Kira hesaplayıcı** normal kirayı, Nasip 1,5 katı ve Nasip 10 katını hesaplar; **Hesapla → Öde** ile tutar sahibe aktarılır.
+- **Emlak sekmesi:** Renk gruplarına ayrılmış 40 kare, tüm oyuncuların sahip olduğu toplam mülkü gösteren **`Sahipli mülk: 0 / 40`** sayacı, mülk detay penceresi, sahiplik atama (isteğe bağlı bedel düşümü), ev/konak kurma–satma, ipotek işlemleri ve Kamu Fonu'na satış. **Kira hesaplayıcı** normal kirayı, Nasip 1,5 katı ve Nasip 10 katını hesaplar; **Hesapla → Öde** ile tutar sahibe aktarılır.
+- **Servet Tablosu:** Oyun ekranında sekmelerin üstünde, her işlemde canlı güncellenen azalan tablo: **Toplam = Nakit + sahip olunan mülklerin tapu fiyatı (`Price`)**. Yıldırım/Miras tasfiye oranlarından, ev/konaktan ve ipotek kaldırma bedelinden bağımsızdır; mod sonu net servet hesabını değiştirmez.
 - **Kartlar sekmesi:** Kalan kart sayacı, açık kart önizlemesi ve kime uygulanacağı seçimi. Uygulanmamış bir kart açıkken yeni kart çekilemez; bir kart uygulaması geri alınırsa kart panele geri döner.
 - **Günlük sekmesi:** Tüm işlemler saat, tür ve tutarla listelenir. **Son 2 işlem** geri alınabilir; geri alma eski kayıtları silmez, günlüğün altına “Geri alındı” satırı ekler.
 - **Geçmiş sekmesi:** Biten oturumların kazananları, o günkü oyuncu fotoğrafları, final bakiyeleri, varsa tasfiye dökümü ve tasfiye öncesi mülk özeti ile tam günlüğü saklanır. Anılar tek tek veya topluca JSON olarak dışa/içe aktarılabilir.
 - **Fotoğraf akışı:** 10 MB'a kadar seçilen fotoğraflar tarayıcıda avatar boyutuna (en uzun kenar 512 px JPEG) küçültülür. Yeni oturumda önceki fotoğraflar korunabilir, tek tek yenilenebilir veya temizlenebilir; anılardaki kopya sonradan değişmez.
 - **Otomatik kayıt ve yedek hatırlatıcısı:** Oyun durumu, fotoğraflar ve anılar tarayıcı depolamasında (IndexedDB) otomatik saklanır; sayfa yenilense bile kaldığı yerden sürer. **Kalıcı Yap** düğmesi tarayıcının otomatik veri temizlemesini önlemeye yardımcı olur; yine de cihaz değişimi veya tarayıcı verisi silinmesine karşı **Dışa Aktar** ile JSON yedeği almanız önerilir. Cihazlar arasında kendiliğinden eşitleme yoktur.
-- **Sade ve uyumlu arayüz:** Telefon, tablet ve masaüstü ekranlara uyumlu; sistemin açık/koyu tema tercihini izler.
+- **Açık/koyu tema ve `tr-TR` sayılar:** Telefon, tablet ve masaüstü ekranlara uyumludur. Seçim yapılmadıkça sistemin açık/koyu tercihi izlenir; oyun ekranının üstündeki küçük **Açık / Koyu** düğmesi seçimi bu tarayıcıda saklar. Tüm para ve ondalık metinler `tr-TR` biçimindedir (`1.500 TL`, `1,5 kat`).
+- **PWA · Ana ekrana ekle ve çevrimdışı açılış:** `manifest.json` (192 ve 512 px ikonlar, `#0f766e` tema rengi, `standalone`) ve yayımlanan tüm dosyaları önbelleğe alan servis çalışanı (`sw.js`) sayesinde ilk çevrimiçi yüklemenin ardından site internet olmadan açılır; mobilde **Ana ekrana ekle** tarayıcı çubuğu olmadan tam ekran uygulama gibi çalışır.
 
 ### Teknik bilgiler
 
@@ -101,7 +103,7 @@ Aşağıdaki ad ve tutarlar **varsayılan şablonun** değerleridir; şablonu ö
   dotnet build TontikMonopoly.sln
   dotnet run --project src/TontikMonopoly.Web
   ```
-- **Yayın:** `main` dalına gönderilen değişiklikler GitHub Actions ile derlenip GitHub Pages'e yayımlanır; stil dosyası her yayında içerik parmak iziyle yenilenir.
+- **Yayın:** `main` dalına gönderilen değişiklikler GitHub Actions ile derlenip GitHub Pages'e yayımlanır; stil dosyası her yayında içerik parmak iziyle yenilenir ve servis çalışanının tam önbellek listesi + sürüm kimliği yine içerik parmak iziyle üretilir.
 
 ---
 
@@ -121,7 +123,7 @@ Aşağıdaki ad ve tutarlar **varsayılan şablonun** değerleridir; şablonu ö
 3. Add **2–6 players**. Optionally take a camera photo or pick one from the gallery; otherwise an initial avatar is used.
 4. Tap **Oturumu Başlat** (Start Session). In Yıldırım and Miras, the **first player is the banker** who advances the round counter.
 5. Use the five tabs during play: **Oyuncular** (Players) · **Emlak** (Properties) · **Kartlar** (Cards) · **Günlük** (Log) · **Geçmiş** (Memories).
-6. When the game ends, tap **Oturumu Bitir** (End Session): the summary is saved to Memories and a **memory JSON file** downloads to your device.
+6. When the game ends, tap **Oturumu Bitir** (End Session): the summary is saved to Memories and a **memory JSON file** downloads to your device. Once a winner is chosen, a short confetti burst and a brief, gentle celebration chime fire after a random 2–6 second delay (no celebration when “Kazanan yok” / no winner is selected).
 
 > **UI note:** The app interface is in Turkish; the button names above match what you see on screen.
 
@@ -182,13 +184,15 @@ Names and amounts below are the **default template** values; a customized board 
 
 - **Board editor:** Search, space-type filters, and a “changed only” view; quick inline renaming; live mortgage / lift / Kamu Fonu sale previews; draft JSON export and discard-without-saving.
 - **Players tab:** Photo or initial avatars, rename, quick amounts (`+10`…`+500`), custom add/pay with notes, player-to-player transfers, Kodes & exit-card controls, manual bankruptcy flag, and **live net wealth** (with target progress in Miras).
-- **Properties tab:** All 40 spaces grouped by color, a detail dialog for ownership (optionally deducting price), building, mortgages, and Kamu Fonu sales, plus a **rent calculator** (normal, Nasip 1.5×, Nasip 10×) with **Calculate → Pay**.
+- **Properties tab:** All 40 spaces grouped by color, a **`Sahipli mülk: 0 / 40`** counter totaling owned properties across all players, a detail dialog for ownership (optionally deducting price), building, mortgages, and Kamu Fonu sales, plus a **rent calculator** (normal, Nasip 1.5×, Nasip 10×) with **Calculate → Pay**.
+- **Live `Servet Tablosu` (Wealth Table):** Above the tabs on the game screen, sorted descending and updating on every action: **Total = balance + title-deed price (`Property.Price`) of owned properties**. Independent of Yıldırım/Miras settlement percentages, buildings, and mortgage-lift costs; mode scoring is unchanged.
 - **Cards tab:** Remaining-deck counters, an inline preview panel, and target-player selection. Decks lock while a drawn card is unapplied; undoing a card application brings that card back to the panel.
 - **Log & undo:** Every action is timestamped and categorized. The **last 2 actions** can be undone (LIFO) without erasing history—an undo entry is appended instead.
 - **Memories:** Finished sessions keep winners (including shared wins), that day's embedded player photos, final balances, settlement breakdowns and pre-settlement property lists (when applicable), and the full log. Export or import single memories or the whole archive as JSON.
 - **Photos:** Selected images up to 10 MB are resized in the browser to avatar size (max 512 px JPEG). Carry previous photos into a new session, refresh them individually, or clear them; copies embedded in past memories never change.
 - **Auto-save & backup reminder:** State, photos, and memories save automatically to IndexedDB and survive page reloads. **Kalıcı Yap** (Make Persistent) requests browser persistent storage to help prevent automatic eviction; exporting JSON backups is still recommended before switching devices or clearing site data. There is no automatic cross-device sync.
-- **Responsive UI:** Designed mobile-first, comfortable on tablets and desktops, following your system's light or dark theme.
+- **Light/dark theme & `tr-TR` numbers:** Mobile-first and comfortable on tablets and desktops. Follows the system `prefers-color-scheme` until you use the small **Açık / Koyu** toggle at the top of the game screen, which remembers your choice in the browser. All in-app amounts and decimals use `tr-TR` formatting (`1.500 TL`, `1,5 kat`).
+- **Installable offline PWA:** `manifest.json` (192 & 512 px icons, `#0f766e` theme color, `standalone`) plus a service worker (`sw.js`) that precaches every published file, so the app opens offline after the first online load and runs full-screen like an app when added to a mobile home screen.
 
 ### Tech notes
 
@@ -199,4 +203,4 @@ Names and amounts below are the **default template** values; a customized board 
   dotnet build TontikMonopoly.sln
   dotnet run --project src/TontikMonopoly.Web
   ```
-- **Deployment:** Pushes to `main` build and publish to GitHub Pages via GitHub Actions, with content-hashed CSS cache busting on every release.
+- **Deployment:** Pushes to `main` build and publish to GitHub Pages via GitHub Actions, with content-hashed CSS cache busting and a content-fingerprinted full-file service-worker precache manifest on every release.

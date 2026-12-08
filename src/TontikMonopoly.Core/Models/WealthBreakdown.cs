@@ -19,3 +19,18 @@ public sealed record WealthBreakdown(
 
     public int OwnedPropertyCount => OwnedPropertyLabels?.Count ?? 0;
 }
+
+/// <summary>
+/// Tahtadaki canlı Servet Tablosu satırı: Toplam = Nakit + sahip olunan mülklerin tapu fiyatı
+/// (<see cref="Property.Price"/>). Yıldırım/Miras tasfiye oranlarından, ev/konaktan ve ipotek
+/// kaldırma bedelinden bağımsızdır; mod sonu puanlamasını değiştirmez.
+/// </summary>
+public sealed record BoardWealthEntry(
+    int PlayerId,
+    string PlayerName,
+    int Balance,
+    int PropertyValue,
+    int PropertyCount)
+{
+    public int Total => Balance + PropertyValue;
+}

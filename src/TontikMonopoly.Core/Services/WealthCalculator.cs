@@ -42,6 +42,32 @@ public static class WealthCalculator
             labels);
     }
 
+    /// <summary>
+    /// Canlı Servet Tablosu: her oyuncu için nakit + mülklerin şablondaki tapu fiyatı (Price).
+    /// Azalan toplam; eşitlikte nakit fazla olan, tam eşitlikte oturma sırası korunur.
+    /// </summary>
+    public static IReadOnlyList<BoardWealthEntry> CalculateBoardStanding(
+        IEnumerable<Player> players,
+        IReadOnlyList<Property> properties)
+    {
+        return players
+            .Select(player =>
+            {
+                var owned = properties
+                    .Where(p => p.OwnerId == player.Id && p.Type != PropertyType.OzelKare)
+                    .ToList();
+                return new BoardWealthEntry(
+                    player.Id,
+                    player.Name,
+                    player.Balance,
+                    owned.Sum(p => p.Price),
+                    owned.Count);
+            })
+            .OrderByDescending(row => row.Total)
+            .ThenByDescending(row => row.Balance)
+            .ToList();
+    }
+
     private static string PropertyLabel(Property property)
     {
         string label = property.Name;
