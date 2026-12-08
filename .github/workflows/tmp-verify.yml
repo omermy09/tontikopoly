@@ -379,6 +379,7 @@ jobs:
           const BASE = 'http://127.0.0.1:5217/tontikopoly/';
           let passed = 0, failed = 0, layoutPassed = 0, layoutFailed = 0;
           const consoleErrors = [];
+          const httpErrors = new Set();
           function check(ok, name, detail = '') {
             if (ok) { passed++; console.log('PASS', name); }
             else { failed++; console.log(`::error::E2E FAIL: ${name} ${detail}`); }
@@ -401,6 +402,7 @@ jobs:
           const page = await context.newPage();
           page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
           page.on('pageerror', e => consoleErrors.push('pageerror: ' + e.message));
+          page.on('response', r => { if (r.status() >= 400) httpErrors.add(r.status() + ' ' + r.url()); });
           let dismissOnce = false;
           const dialogs = [];
           page.on('dialog', async d => {
@@ -763,7 +765,8 @@ jobs:
               }
             }
 
-            check(consoleErrors.length === 0, 'Konsol / sayfa hatası yok', consoleErrors.join(' | '));
+            if (httpErrors.size) console.log('::error::HTTP HATALARI: ' + [...httpErrors].join(' | '));
+            check(consoleErrors.length === 0, 'Konsol / sayfa hatası yok', consoleErrors.slice(0, 2).join(' | ') + ' (toplam ' + consoleErrors.length + ')');
           } catch (err) {
             failed++;
             console.log('::error::E2E EXCEPTION: ' + String(err?.message || err).split('\n')[0]);
@@ -784,4 +787,10 @@ jobs:
             if (failed > 0 || layoutFailed > 0) process.exit(1);
           }
           JS
+          set +e
           CHROME_BIN="$CHROME_BIN" node /tmp/tpl-e2e/check.mjs
+          E2E_RC=$?
+          set -e
+          echo "--- HTTP 404 özeti ---"
+          grep " 404 " /tmp/tpl-http.log | sed 's/.*"GET /GET /' | sort | uniq -c || true
+          exit $E2E_RC
