@@ -640,7 +640,20 @@ jobs:
           import fs from 'node:fs';
 
           const BASE = process.env.E2E_BASE || 'http://127.0.0.1:4173/tontikopoly/';
-          const CHROME = process.env.CHROME_BIN || '/usr/bin/google-chrome';
+          const systemChrome = ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser']
+            .find(p => fs.existsSync(p));
+          const CHROME = process.env.CHROME_BIN || systemChrome || undefined;
+
+          process.on('uncaughtException', err => {
+            const msg = String(err?.stack || err).replace(/[\r\n]+/g, ' ').replace(/%/g, '%25').slice(0, 900);
+            console.log(`::error title=E2E Altyapi::Yakalanmayan hata: ${msg}`);
+            process.exit(1);
+          });
+          process.on('unhandledRejection', err => {
+            const msg = String(err?.stack || err).replace(/[\r\n]+/g, ' ').replace(/%/g, '%25').slice(0, 900);
+            console.log(`::error title=E2E Altyapi::Yakalanmayan reddedilme: ${msg}`);
+            process.exit(1);
+          });
 
           let passed = 0;
           let suitesPassed = 0;
