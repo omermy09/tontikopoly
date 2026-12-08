@@ -492,7 +492,7 @@ public class GameEngine
             .Select(s => $"{s.PlayerName} ({s.NetWealth:N0} TL)"));
         string? announcement = finish.AutoFinish ? finish.TargetWinAnnouncement : null;
         string outcome = announcement is not null
-            ? $"{announcement} Net servet: {winnerText}."
+            ? $"{announcement}. Net servet: {winnerText}."
             : finish.IsTie ? $"Beraberlik: {winnerText}." : $"Kazanan: {winnerText}.";
         AddLog(GameActionType.ModeFinished, -1, $"{Rules.Name} tamamlandı. {finish.Reason} {outcome}");
 

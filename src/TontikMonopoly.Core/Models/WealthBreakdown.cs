@@ -21,16 +21,21 @@ public sealed record WealthBreakdown(
 }
 
 /// <summary>
-/// Tahtadaki canlı Servet Tablosu satırı: Toplam = Nakit + sahip olunan mülklerin tapu fiyatı
-/// (<see cref="Property.Price"/>). Yıldırım/Miras tasfiye oranlarından, ev/konaktan ve ipotek
-/// kaldırma bedelinden bağımsızdır; mod sonu puanlamasını değiştirmez.
+/// Tahtadaki canlı Servet Tablosu satırı. Miras'ta hedef kontrolü ve kazanan seçimiyle birebir aynı
+/// net servet dökümünü taşır (mülk %80 + ev/konak %125 − ipotek kaldırma); Klasik ve Yıldırım'da
+/// Toplam = Nakit + sahip olunan mülklerin tam tapu fiyatı (<see cref="Property.Price"/>) olur.
 /// </summary>
 public sealed record BoardWealthEntry(
     int PlayerId,
     string PlayerName,
     int Balance,
     int PropertyValue,
-    int PropertyCount)
+    int PropertyCount,
+    int StructureValue = 0,
+    int MortgageCost = 0,
+    bool UsesNetWealth = false,
+    int PropertyValuePercent = 100,
+    int StructureValuePercent = 0)
 {
-    public int Total => Balance + PropertyValue;
+    public int Total => Balance + PropertyValue + StructureValue - MortgageCost;
 }

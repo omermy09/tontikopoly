@@ -1,0 +1,1234 @@
+name: Gecici Dogrulama
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/bafa5268-tontikopoly]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Kodu al
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: .NET 10 kur
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Node 22 kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Statik koruma ve YAML 1.2 denetimi
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/yamlcheck
+          cd /tmp/yamlcheck
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund yaml@2 >/dev/null
+          cd "$GITHUB_WORKSPACE"
+          node -e 'const YAML=require("/tmp/yamlcheck/node_modules/yaml"); const fs=require("fs"); for (const f of fs.readdirSync(".github/workflows")) { if (!f.endsWith(".yml")) continue; const d=YAML.parse(fs.readFileSync(".github/workflows/"+f,"utf8")); if(!d || !d.jobs) throw new Error("YAML jobs yok: "+f); console.log("YAML OK:", f, Object.keys(d.jobs).join(",")); }'
+          cat > /tmp/static_guard.py <<'TONTIK_GUARD'
+          import pathlib
+          import re
+          import subprocess
+          import sys
+          import tempfile
+
+          ROOT = pathlib.Path.cwd()
+          errors = []
+          checks = 0
+
+
+          def ok(cond, msg):
+              global checks
+              checks += 1
+              if not cond:
+                  errors.append(msg)
+
+
+          # 1) Yasak terim taraması — yalnızca tabandan bilinen mevcut istisnalar geçer; yeni ihlal 0 olmalı.
+          patterns = {
+              'dolar': re.compile(r'\bdolar\b', re.I),
+              'usd': re.compile(r'\busd\b', re.I),
+              'cash': re.compile(r'\bcash\b', re.I),
+              'sans/chance/luck': re.compile(r'\b(şans|chance|luck)\b', re.I),
+              'kasa': re.compile(r'\bkasa\b', re.I),
+              'banka(havuz)': re.compile(r'\bbanka\b', re.I),
+              'hapis/jail': re.compile(r'\b(hapis|jail)\b', re.I),
+              'faiz/interest': re.compile(r'(faiz|interest)', re.I),
+          }
+          baseline_allow = {
+              ('src/TontikMonopoly.Web/Pages/Home.razor', 15, 'banka(havuz)'),
+              ('src/TontikMonopoly.Web/wwwroot/index.html', 88, 'sans/chance/luck'),
+              ('src/TontikMonopoly.Web/wwwroot/css/app.css', 18, 'sans/chance/luck'),
+              ('src/TontikMonopoly.Web/wwwroot/css/app.css', 19, 'sans/chance/luck'),
+              ('src/TontikMonopoly.Web/wwwroot/css/app.css', 1042, 'banka(havuz)'),
+              ('CLAUDE.md', 89, 'sans/chance/luck'),
+              ('CLAUDE.md', 89, 'kasa'),
+              ('CLAUDE.md', 89, 'faiz/interest'),
+          }
+          files = [p for p in (ROOT / 'src').rglob('*') if p.suffix in {'.cs', '.razor', '.js', '.html', '.css'}]
+          files += [ROOT / 'README.md', ROOT / 'CLAUDE.md']
+          for path in files:
+              rel = path.relative_to(ROOT).as_posix()
+              for ln, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+                  if rel == 'CLAUDE.md' and 20 <= ln <= 32:
+                      continue
+                  if rel == 'src/TontikMonopoly.Web/wwwroot/sw.js' and 'önbelleğe dolar' in line:
+                      continue
+                  for label, rx in patterns.items():
+                      if rx.search(line):
+                          ok((rel, ln, label) in baseline_allow, f'Yasak terim: {rel}:{ln} [{label}] {line.strip()[:100]}')
+          checks += 1  # tarama özeti
+
+          # 2) Core katman saflığı
+          core_proj = (ROOT / 'src/TontikMonopoly.Core/TontikMonopoly.Core.csproj').read_text(encoding='utf-8')
+          ok('PackageReference' not in core_proj and 'FrameworkReference' not in core_proj, 'Core.csproj dış/çerçeve bağımlılığı içermemeli')
+          for cs in (ROOT / 'src/TontikMonopoly.Core').rglob('*.cs'):
+              text = cs.read_text(encoding='utf-8')
+              for forbidden in ('Microsoft.JSInterop', 'Microsoft.AspNetCore', 'Microsoft.AspNetCore.Components', 'HttpClient', 'System.Net.Http'):
+                  ok(forbidden not in text, f'Core katman ihlali: {cs.relative_to(ROOT)} -> {forbidden}')
+
+          # 3) Madde 3: başlıkta tek Oturumu Bitir; Yeni Oturum / RequestNewSessionAsync kalmadı
+          game_screen = (ROOT / 'src/TontikMonopoly.Web/Components/GameScreen.razor').read_text(encoding='utf-8')
+          ok('Yeni Oturum' not in game_screen, "GameScreen içinde 'Yeni Oturum' kaldı")
+          ok('RequestNewSessionAsync' not in game_screen, "GameScreen içinde 'RequestNewSessionAsync' kalmadı")
+          ok(game_screen.count('@onclick="OpenEndDialog"') == 1, 'GameScreen OpenEndDialog tek üst çubuk düğmesi olmalı')
+          for razor in (ROOT / 'src').rglob('*.razor'):
+              text = razor.read_text(encoding='utf-8')
+              ok('Yeni Oturum' not in text and 'RequestNewSessionAsync' not in text, f'Eski düğme/metot referansı: {razor.relative_to(ROOT)}')
+
+          # 4) Madde 1: Servet Tablosu mod kurallarını alır ve Miras'ta Calculate ile aynı kaynaktan beslenir
+          calc = (ROOT / 'src/TontikMonopoly.Core/Services/WealthCalculator.cs').read_text(encoding='utf-8')
+          ok('ModeRuleSet rules)' in calc and 'rules.HasWealthTarget' in calc and 'FromNetWealth(Calculate(player, properties, rules))' in calc,
+             'CalculateBoardStanding Miras net servetini Calculate üzerinden almalı')
+          ok('CalculateBoardStanding(State.Players, State.Properties, Engine.Rules)' in game_screen,
+             'GameScreen.RefreshWealth Engine.Rules geçirmeli')
+          ok('row.Total == BoardRows[0].Total' in (ROOT / 'src/TontikMonopoly.Web/Components/WealthTable.razor').read_text(encoding='utf-8'),
+             'Miras tablosu tepe eşitliğini leader olarak işaretlemeli')
+
+          # 5) Madde 2: başlık ve tutar ayrı öğeler + CSS boşlukları + noktalı günlük
+          ok('data-auto-finish-amount="true"' in game_screen and 'auto-finish-modal' in game_screen, 'Otomatik bitiş tutarı ayrı blok olmalı')
+          setup = (ROOT / 'src/TontikMonopoly.Web/Components/SetupScreen.razor').read_text(encoding='utf-8')
+          ok('winner-announcement-detail' in setup, 'Kurulum kazanan bandında tutar/özet ayrı sınıf olmalı')
+          css = (ROOT / 'src/TontikMonopoly.Web/wwwroot/css/app.css').read_text(encoding='utf-8')
+          ok(re.search(r'\.winner-announcement\s*\{[^}]*gap:\s*8px', css, re.S) is not None, '.winner-announcement gap 8px olmalı')
+          ok(re.search(r'\.auto-finish-modal \.winner-headline\s*\{[^}]*margin:\s*0 0 12px', css, re.S) is not None, '.auto-finish-modal .winner-headline alt boşluk 12px olmalı')
+          engine = (ROOT / 'src/TontikMonopoly.Core/Services/GameEngine.cs').read_text(encoding='utf-8')
+          ok('$"{announcement}. Net servet: {winnerText}."' in engine, 'Tasfiye günlüğünde duyuru ile Net servet noktayla ayrılmalı')
+
+          # 6) JS sözdizimi: sw.js + index.html satır içi betikleri
+          for js_file in [ROOT / 'src/TontikMonopoly.Web/wwwroot/sw.js']:
+              proc = subprocess.run(['node', '--check', str(js_file)], capture_output=True, text=True)
+              ok(proc.returncode == 0, f'node --check {js_file.name}: {proc.stderr.strip()}')
+
+          html = (ROOT / 'src/TontikMonopoly.Web/wwwroot/index.html').read_text(encoding='utf-8')
+          scripts = re.findall(r'<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>', html, re.S)
+          ok(len(scripts) >= 2, 'index.html satır içi betikleri bulundu')
+          with tempfile.TemporaryDirectory() as tmp:
+              for i, body in enumerate(scripts):
+                  f = pathlib.Path(tmp) / f'inline-{i}.js'
+                  f.write_text(body, encoding='utf-8')
+                  proc = subprocess.run(['node', '--check', str(f)], capture_output=True, text=True)
+                  ok(proc.returncode == 0, f'index.html satır içi betik {i} sözdizimi: {proc.stderr.strip()}')
+
+          summary = f'STATIC_GUARD {checks - len(errors)}/{checks}'
+          print(summary)
+          for e in errors:
+              print('FAIL:', e.replace('\n', ' '))
+          if errors:
+              print('::error title=Statik Koruma::' + summary + ' | ' + ' ; '.join(e.replace('\n', ' ') for e in errors[:6]))
+              sys.exit(1)
+          print('::notice title=Statik Koruma::' + summary + ' yasak terim / katman / 3 düzeltme / JS sözdizimi geçti')
+          TONTIK_GUARD
+          python3 /tmp/static_guard.py
+
+      - name: Release derleme (uyarilar hata)
+        run: dotnet build TontikMonopoly.sln -c Release -warnaserror
+
+      - name: Motor dogrulamasi
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/motor
+          cat > /tmp/motor/Motor.csproj <<'TONTIK_CSPROJ'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net10.0</TargetFramework>
+              <ImplicitUsings>enable</ImplicitUsings>
+              <Nullable>enable</Nullable>
+              <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+              <InvariantGlobalization>false</InvariantGlobalization>
+            </PropertyGroup>
+          </Project>
+          TONTIK_CSPROJ
+          cat > /tmp/motor/Program.cs <<'TONTIK_MOTOR'
+          using System.Globalization;
+          using System.Text.Json;
+          using TontikMonopoly.Core.Data;
+          using TontikMonopoly.Core.Models;
+          using TontikMonopoly.Core.Services;
+
+          CultureInfo.CurrentCulture = new CultureInfo("en-US");
+          CultureInfo.CurrentUICulture = new CultureInfo("en-US");
+
+          int passed = 0;
+          var failures = new List<string>();
+
+          void Check(bool condition, string name)
+          {
+              if (condition) { passed++; return; }
+              failures.Add(name);
+          }
+
+          void Eq<T>(T expected, T actual, string name) =>
+              Check(EqualityComparer<T>.Default.Equals(expected, actual), $"{name} (beklenen={expected}, gerçek={actual})");
+
+          static GameEngine NewEngine(GameMode mode, int targetWealth = 2400, int rounds = 2, params string[] names)
+          {
+              var engine = new GameEngine(new Random(42));
+              var modeResult = engine.SetModeOptions(mode, rounds, targetWealth);
+              if (!modeResult.Success) throw new InvalidOperationException(modeResult.Message);
+              foreach (var name in names)
+                  if (engine.AddPlayer(name) is null) throw new InvalidOperationException("Oyuncu eklenemedi: " + name);
+              if (!engine.StartSession()) throw new InvalidOperationException("Oturum başlatılamadı.");
+              return engine;
+          }
+
+          static void Ok(OperationResult result)
+          {
+              if (!result.Success) throw new InvalidOperationException("İşlem başarısız: " + result.Message);
+          }
+
+          static IReadOnlyList<BoardWealthEntry> Board(GameEngine e) =>
+              WealthCalculator.CalculateBoardStanding(e.State.Players, e.State.Properties, e.Rules);
+
+          static void AssertMirasBoardParity(GameEngine e, string label)
+          {
+              var rows = Board(e);
+              var standings = e.GetStandings();
+              Eq(standings.Count, rows.Count, $"{label}: satır sayısı");
+              for (int i = 0; i < rows.Count; i++)
+              {
+                  var wealth = e.GetWealth(rows[i].PlayerId);
+                  Check(rows[i].UsesNetWealth, $"{label}: {rows[i].PlayerName} UsesNetWealth");
+                  Eq(wealth.NetWealth, rows[i].Total, $"{label}: tablo == GetWealth ({rows[i].PlayerName})");
+                  Eq(standings[i].PlayerId, rows[i].PlayerId, $"{label}: GetStandings sırası ({i + 1}.)");
+                  Eq(standings[i].NetWealth, rows[i].Total, $"{label}: GetStandings tutarı ({rows[i].PlayerName})");
+                  Eq(wealth.Balance, rows[i].Balance, $"{label}: nakit ({rows[i].PlayerName})");
+                  Eq(wealth.PropertyValue, rows[i].PropertyValue, $"{label}: mülk %80 ({rows[i].PlayerName})");
+                  Eq(wealth.StructureValue, rows[i].StructureValue, $"{label}: ev/konak %125 ({rows[i].PlayerName})");
+                  Eq(wealth.MortgageCost, rows[i].MortgageCost, $"{label}: ipotek kaldırma ({rows[i].PlayerName})");
+              }
+          }
+
+          try
+          {
+              // ── 1) Klasik & Yıldırım canlı Servet Tablosu tam tapu fiyatında kalır; Yıldırım net %75/%50 ayrıdır ──
+              foreach (var mode in new[] { GameMode.Klasik, GameMode.Yildirim })
+              {
+                  var e = NewEngine(mode, names: new[] { "Ayşe", "Mehmet" });
+                  int[] deeds = { 1, 3, 5, 6, 8, 9, 11, 13 };
+                  foreach (int id in deeds) Ok(e.AssignProperty(id, 2));
+                  Ok(e.BuildHouse(1));                 // -50 → 1450
+                  Ok(e.MortgageProperty(5));           // +100 → 1550, kaldırma 110
+                  Ok(e.BankTransaction(1, 900, "Kira")); // Ayşe 2400, tapusuz
+
+                  var rows = Board(e);
+                  Check(rows.All(r => !r.UsesNetWealth && r.StructureValue == 0 && r.MortgageCost == 0), $"{mode}: tam-fiyat satır bayrakları");
+                  Eq(2, rows[0].PlayerId, $"{mode}: tam tapuda lider Mehmet");
+                  Eq(2470, rows[0].Total, $"{mode}: Mehmet tam tapu toplamı (1550 + 920)");
+                  Eq(920, rows[0].PropertyValue, $"{mode}: ipotekli mülk de tam Price");
+                  Eq(8, rows[0].PropertyCount, $"{mode}: sahipli mülk sayısı");
+                  Eq(2400, rows[1].Total, $"{mode}: Ayşe toplamı");
+                  if (mode == GameMode.Yildirim)
+                  {
+                      int yildirimNet = e.GetWealth(2).NetWealth;
+                      Eq(1550 + 690 + 25 - 110, yildirimNet, "Yıldırım: %75 mülk + %50 ev − ipotek net serveti değişmedi");
+                      Check(yildirimNet != rows[0].Total, "Yıldırım: canlı tablo tam fiyat, bitiş net serveti %75/%50");
+                  }
+              }
+
+              // ── 2) Miras: tablo == GetWealth == GetStandings == hedef kontrolü (ev + ipotek + lider değişimi) ──
+              {
+                  var e = NewEngine(GameMode.Miras, targetWealth: 2400, names: new[] { "Ayşe", "Mehmet" });
+                  int[] deeds = { 1, 3, 5, 6, 8, 9, 11, 13 };
+                  foreach (int id in deeds) Ok(e.AssignProperty(id, 2));
+                  Ok(e.BuildHouse(1));
+                  Ok(e.MortgageProperty(5));
+                  Ok(e.BankTransaction(1, 900, "Kira"));
+
+                  AssertMirasBoardParity(e, "Miras tur ortası");
+                  var rows = Board(e);
+                  Eq(1, rows[0].PlayerId, "Miras: net servette lider Ayşe (tam tapuda Mehmet öndeydi)");
+                  Eq(2400, rows[0].Total, "Miras: Ayşe 2.400");
+                  Eq(2239, rows[1].Total, "Miras: Mehmet 1.550 + 736 + 63 − 110 = 2.239");
+                  Eq(736, rows[1].PropertyValue, "Miras: Mehmet %80 mülk");
+                  Eq(63, rows[1].StructureValue, "Miras: 50 TL ev %125 → yukarı 63");
+                  Eq(110, rows[1].MortgageCost, "Miras: 200 TL ipotek kaldırma 110");
+                  Eq(100, e.Rules.PropertyValuePercent == 80 ? 100 : 0, "Miras: %80 kuralı");
+                  Check(e.State.PendingFinish is null, "Miras: hedefe tur ortasında ulaşılsa da bitiş beklemede");
+
+                  // Bankacı dışı geçiş turu kapatmaz; Mehmet 2439'a çıkar ama tur sürer.
+                  Ok(e.PassStart(2));
+                  Eq(1, e.State.CurrentRound, "Miras: bankacı dışı geçiş turu ilerletmez");
+                  Check(e.State.PendingFinish is null, "Miras: bankacı dışı geçişte bitiş yok");
+                  AssertMirasBoardParity(e, "Miras Mehmet geçişi sonrası");
+                  Eq(2439, Board(e).First(r => r.PlayerId == 2).Total, "Miras: Mehmet geçiş sonrası tablo 2.439");
+
+                  // Bankacı geçişi: Ayşe 2600 ≥ 2400, Mehmet 2439 ≥ 2400 → en yüksek net Ayşe otomatik kazanır.
+                  var pass = e.PassStart(1);
+                  Check(pass.Success, "Miras: bankacı geçişi başarılı");
+                  AssertMirasBoardParity(e, "Miras tur sonu kararı anı");
+                  var finish = e.State.PendingFinish;
+                  Check(finish is { AutoFinish: true, IsTie: false }, "Miras: AutoFinish tek lider");
+                  Eq(2600, finish!.TopWealth, "Miras: hedef kontrolü en yüksek net 2.600");
+                  Eq(2600, Board(e).First(r => r.PlayerId == 1).Total, "Miras: tablodaki kazanan tutarı == hedef kontrolü tutarı (2.600)");
+                  Eq(1, finish.WinnerIds.Single(), "Miras: kazanan Ayşe");
+                  Eq("Ayşe kazandı! Hedefe ulaştı", finish.TargetWinAnnouncement, "Miras: duyuru başlığı");
+                  Check(pass.Message.Contains("1. tur bitti. Ayşe kazandı! Hedefe ulaştı (2.600 TL net servet).", StringComparison.Ordinal), "Miras: geçiş mesajı duyurusu");
+                  Check(!e.PassStart(2).Success && !e.AssignProperty(14, 1).Success && !e.ContinueAfterTie().Success, "Miras: AutoFinish kilitleri");
+
+                  var memory = e.LiquidateAndEndSession();
+                  Check(memory is not null, "Miras: tasfiye anısı üretildi");
+                  Eq("Ayşe kazandı! Hedefe ulaştı", memory!.WinnerAnnouncement, "Miras: SessionMemory.WinnerAnnouncement");
+                  Eq(2600, e.GetPlayer(1)!.Balance, "Miras: Ayşe bakiyesi net servete eşitlendi");
+                  Eq(2439, e.GetPlayer(2)!.Balance, "Miras: Mehmet bakiyesi net servete eşitlendi");
+                  Check(e.State.Properties.All(p => p.OwnerId is null && p.Houses == 0 && !p.IsMortgaged), "Miras: tasfiyede tapu/ev/ipotek temizlendi");
+                  Check(memory.FinalWealth!.First(w => w.PlayerId == 2).OwnedPropertyLabels.Any(l => l.Contains("ipotekli", StringComparison.Ordinal)), "Miras: tasfiye öncesi ipotek etiketi korundu");
+                  Check(memory.FinalWealth!.First(w => w.PlayerId == 2).OwnedPropertyLabels.Any(l => l.Contains("1 ev", StringComparison.Ordinal)), "Miras: tasfiye öncesi ev etiketi korundu");
+                  string modeLog = e.State.GameLog.Last(l => l.ActionType == GameActionType.ModeFinished && l.PlayerId == -1).Description;
+                  Check(modeLog.Contains("Ayşe kazandı! Hedefe ulaştı. Net servet: Ayşe (2.600 TL).", StringComparison.Ordinal), "Madde 2: günlükte başlık ile tutar noktayla ayrıldı");
+                  Check(!modeLog.Contains("Hedefe ulaştı Net servet", StringComparison.Ordinal), "Madde 2: bitişik 'Hedefe ulaştı Net servet' kalmadı");
+                  Check(e.State.GameLog.Any(l => l.ActionType == GameActionType.SessionEnd && l.Description.Contains("Ayşe kazandı! Hedefe ulaştı.", StringComparison.Ordinal)), "Miras: SessionEnd günlüğü duyuruyu taşır");
+              }
+
+              // ── 3) Tam eşik (geçişle hedefe ulaşma) + tur sonundan önce hedef altına düşme ──
+              {
+                  var e = NewEngine(GameMode.Miras, targetWealth: 2500, names: new[] { "Ayşe", "Mehmet" });
+                  Ok(e.BankTransaction(1, 800, "Kira"));   // Ayşe 2300 → geçişle 2500 (tam eşik)
+                  Ok(e.BankTransaction(2, 1100, "Kira"));  // Mehmet 2600 → hedefte
+                  Ok(e.BankTransaction(2, -200, "Ödeme")); // Mehmet 2400 → hedef altına düştü
+                  Ok(e.PassStart(1));                       // Ayşe tam 2500
+                  AssertMirasBoardParity(e, "Miras tam eşik");
+                  Check(e.State.PendingFinish is { AutoFinish: true }, "Miras: tam eşikte otomatik bitiş");
+                  Eq(2500, e.State.PendingFinish!.TopWealth, "Miras: tam eşik 2.500");
+                  Eq(2500, Board(e).First(r => r.PlayerId == 1).Total, "Miras: tam eşikte tablo == hedef kontrolü");
+                  Eq(1, e.State.PendingFinish.WinnerIds.Single(), "Miras: hedef altına düşen Mehmet elenir, Ayşe kazanır");
+                  Eq(1, e.State.PendingFinish.Standings.First(s => s.PlayerId == 1).NetWealth >= 2500 ? 1 : 0, "Miras: kazanan hedefte");
+                  Check(e.UndoLast().Success, "Miras: tasfiye öncesi geçiş geri alınır");
+                  Check(e.State.PendingFinish is null && e.State.CurrentRound == 1 && e.GetPlayer(1)!.Balance == 2300, "Miras: geri alma bitiş kararını ve bakiyeyi eski haline getirir");
+              }
+
+              // ── 4) Hedefi kimse tur sonunda tutmuyorsa oyun 2. tura geçer ──
+              {
+                  var e = NewEngine(GameMode.Miras, targetWealth: 2700, names: new[] { "Ayşe", "Mehmet" });
+                  Ok(e.BankTransaction(2, 1300, "Kira"));  // Mehmet 2800
+                  Ok(e.BankTransaction(2, -400, "Ödeme")); // Mehmet 2400
+                  Ok(e.PassStart(1));                       // Ayşe 1700
+                  Check(e.State.PendingFinish is null && e.State.CurrentRound == 2, "Miras: tur sonunda hedefte kimse yoksa 2. tur");
+                  AssertMirasBoardParity(e, "Miras 2. tur");
+              }
+
+              // ── 5) Tepede tam eşitlik: ortak kazanan + tablo eşitliği ──
+              {
+                  var e = NewEngine(GameMode.Miras, targetWealth: 2200, names: new[] { "Ayşe", "Mehmet", "Zeynep" });
+                  Ok(e.BankTransaction(1, 700, "Kira"));   // Ayşe 2200 → geçişle 2400
+                  Ok(e.BankTransaction(2, 900, "Kira"));   // Mehmet 2400
+                  Ok(e.BankTransaction(3, 800, "Kira"));   // Zeynep 2300 (hedefte ama geride)
+                  Ok(e.PassStart(1));
+                  AssertMirasBoardParity(e, "Miras ortak kazanan");
+                  var finish = e.State.PendingFinish;
+                  Check(finish is { AutoFinish: true, IsTie: true }, "Miras: ortak kazanan AutoFinish + IsTie");
+                  Check(finish!.WinnerIds.SequenceEqual(new[] { 1, 2 }), "Miras: yalnızca tepe eşitleri kazanır (Zeynep katılmaz)");
+                  Eq("Ayşe & Mehmet kazandı! Hedefe ulaştı", finish.TargetWinAnnouncement, "Miras: ortak duyuru");
+                  Eq(2400, Board(e)[0].Total, "Miras: ortak lider 1 tablo tutarı");
+                  Eq(Board(e)[0].Total, Board(e)[1].Total, "Miras: ortak lider 2 tablo tutarı");
+                  Check(!e.ContinueAfterTie().Success, "Miras: AutoFinish eşitlikte uzatma reddedilir");
+                  var memory = e.LiquidateAndEndSession()!;
+                  Check(memory.WinnerId is null && memory.EffectiveWinnerIds.SequenceEqual(new[] { 1, 2 }), "Miras: anı ortak kazanan kimlikleri");
+                  Eq("Ayşe & Mehmet (Beraberlik)", memory.WinnerName, "Miras: ortak kazanan adı");
+                  string modeLog = e.State.GameLog.Last(l => l.ActionType == GameActionType.ModeFinished && l.PlayerId == -1).Description;
+                  Check(modeLog.Contains("Ayşe & Mehmet kazandı! Hedefe ulaştı. Net servet: Ayşe (2.400 TL), Mehmet (2.400 TL).", StringComparison.Ordinal), "Miras: ortak kazanan günlüğü noktalı ayrım");
+              }
+
+              // ── 6) Yukarı yuvarlama (tam bölünmeyen fiyatlar) tablo == net servet ──
+              {
+                  var player = new Player { Id = 7, Name = "Yuvarlama", Balance = 1000 };
+                  var props = new List<Property>
+                  {
+                      new() { Id = 101, Name = "Tek Fiyat Arsa", Type = PropertyType.Arsa, Price = 61, HouseCost = 45, Houses = 1, OwnerId = 7 },
+                      new() { Id = 102, Name = "İpotekli Arsa", Type = PropertyType.Arsa, Price = 65, HouseCost = 45, OwnerId = 7, IsMortgaged = true },
+                      new() { Id = 103, Name = "Özel", Type = PropertyType.OzelKare, Price = 999, OwnerId = 7 }
+                  };
+                  var rules = ModeRules.For(GameMode.Miras);
+                  var net = WealthCalculator.Calculate(player, props, rules);
+                  var board = WealthCalculator.CalculateBoardStanding(new[] { player }, props, rules).Single();
+                  Eq(49, net.PropertyValue - WealthCalculator.PercentValue(65, 80), "Yuvarlama: 61 × %80 → 49");
+                  Eq(52, WealthCalculator.PercentValue(65, 80), "Yuvarlama: 65 × %80 → 52");
+                  Eq(57, net.StructureValue, "Yuvarlama: 45 × %125 → 57");
+                  Eq(36, net.MortgageCost, "Yuvarlama: 32 + %10 yukarı (4) = 36");
+                  Eq(1000 + 49 + 52 + 57 - 36, net.NetWealth, "Yuvarlama: net 1.122");
+                  Eq(net.NetWealth, board.Total, "Yuvarlama: tablo == net");
+                  Eq(2, board.PropertyCount, "Yuvarlama: OzelKare sayılmaz");
+                  var klasikBoard = WealthCalculator.CalculateBoardStanding(new[] { player }, props, ModeRules.For(GameMode.Klasik)).Single();
+                  Eq(1000 + 61 + 65, klasikBoard.Total, "Yuvarlama: Klasik tam fiyat 1.126");
+              }
+
+              // ── 7) Bankacı GoToStart kartı da aynı otomatik bitişi üretir; JSON / LoadState kalıcılığı ──
+              {
+                  var e = NewEngine(GameMode.Miras, targetWealth: 2500, names: new[] { "Ayşe", "Mehmet" });
+                  Ok(e.BankTransaction(2, 1100, "Kira")); // Mehmet 2600
+                  var goCard = e.GetCardSet(CardType.Nasip).First(c => c.ActionType == CardActionType.GoToStart);
+                  Ok(e.ApplyCard(goCard, 1));              // Ayşe 1700, tur biter → Mehmet 2600 kazanır
+                  AssertMirasBoardParity(e, "Miras GoToStart");
+                  Check(e.State.PendingFinish is { AutoFinish: true }, "Miras: GoToStart otomatik bitiş");
+                  Eq(2, e.State.PendingFinish!.WinnerIds.Single(), "Miras: GoToStart kazananı Mehmet");
+                  Eq(2600, Board(e).First().Total, "Miras: GoToStart tablo lideri == hedef kontrolü");
+
+                  string json = GameSerializer.ToJson(e.State);
+                  var restored = new GameEngine(new Random(7));
+                  restored.LoadState(GameSerializer.FromJson<GameState>(json)!);
+                  Check(restored.State.PendingFinish is { AutoFinish: true }, "Miras: state JSON turu AutoFinish korur");
+                  Eq("Mehmet kazandı! Hedefe ulaştı", restored.State.PendingFinish!.TargetWinAnnouncement, "Miras: [JsonIgnore] duyuru yeniden hesaplanır");
+
+                  using (var doc = JsonDocument.Parse(json))
+                  {
+                      Check(!doc.RootElement.GetProperty("pendingFinish").TryGetProperty("targetWinAnnouncement", out _), "Miras: duyuru JSON'a gömülmez");
+                  }
+                  string legacy = json.Replace("\"autoFinish\":true", "\"autoFinish\":false", StringComparison.OrdinalIgnoreCase);
+                  var upgraded = new GameEngine(new Random(7));
+                  upgraded.LoadState(GameSerializer.FromJson<GameState>(legacy)!);
+                  Check(upgraded.State.PendingFinish is { AutoFinish: true }, "Miras: eski autoFinish:false kaydı yükseltilir");
+              }
+
+              // ── 8) Manuel bitişler: Klasik nakit / tasfiyesiz; Miras net + nakit / tasfiyesiz; PrepareNewSession akışı ──
+              {
+                  var klasik = NewEngine(GameMode.Klasik, names: new[] { "Ayşe", "Mehmet" });
+                  Ok(klasik.AssignProperty(39, 1));
+                  var km = klasik.EndSession(1);
+                  Check(km.FinalWealth is null && km.WinnerAnnouncement is null, "Klasik: manuel bitiş tasfiye dökümü/otomatik duyuru üretmez");
+                  Eq(39, klasik.GetProperty(39)!.OwnerId, "Klasik: manuel bitiş mülkü tasfiye etmez");
+                  Check(klasik.State.GameLog.Last(l => l.ActionType == GameActionType.SessionEnd).Description.Contains("Kazanan: Ayşe (1.500 TL).", StringComparison.Ordinal), "Klasik: manuel bitiş nakit yazar");
+                  var noWinner = klasik.EndSession(null);
+                  Check(noWinner.EffectiveWinnerIds.Count == 0 && noWinner.WinnerName == "", "Klasik: Kazanan yok");
+                  klasik.PrepareNewSession();
+                  Check(!klasik.State.IsSessionStarted && klasik.State.Players.Count == 2 && klasik.State.PendingFinish is null, "Madde 3: bitiş sonrası kurulum durumu ve oyuncular korunur");
+                  Check(klasik.State.Properties.All(p => p.OwnerId is null), "Madde 3: yeni kurulumda tahta sıfırlanır");
+
+                  var miras = NewEngine(GameMode.Miras, targetWealth: 3000, names: new[] { "Ayşe", "Mehmet" });
+                  foreach (int id in new[] { 1, 3, 5 }) Ok(miras.AssignProperty(id, 2));
+                  Ok(miras.BuildHouse(1));
+                  Ok(miras.MortgageProperty(5));
+                  AssertMirasBoardParity(miras, "Miras manuel bitiş öncesi");
+                  int netBefore = miras.GetWealth(2).NetWealth;
+                  Eq(Board(miras).First(r => r.PlayerId == 2).Total, netBefore, "Miras: manuel kazanan ekranı öncesi tablo == net");
+                  var mm = miras.EndSession(2);
+                  Check(mm.WinnerAnnouncement is null && mm.FinalWealth is null, "Miras: manuel bitiş otomatik duyuru/tasfiye üretmez");
+                  Check(miras.State.GameLog.Last(l => l.ActionType == GameActionType.SessionEnd).Description.Contains($"{netBefore:N0} TL net servet, {miras.GetPlayer(2)!.Balance:N0} TL nakit", StringComparison.Ordinal), "Miras: manuel bitiş net + nakit yazar");
+                  Check(miras.GetProperty(5)!.IsMortgaged && miras.GetProperty(1)!.Houses == 1, "Miras: manuel bitiş varlıkları tasfiye etmez");
+              }
+
+              // ── 9) Yıldırım regresyonu: son tur → eşitlik → uzatma → %75/%50 tasfiye ──
+              {
+                  var e = NewEngine(GameMode.Yildirim, rounds: 2, names: new[] { "Ayşe", "Mehmet" });
+                  Ok(e.AssignProperty(1, 2));
+                  Ok(e.PassStart(1)); // 1. tur sonu (Ayşe +200, Mehmet +200 eşitleme)
+                  Ok(e.PassStart(2));
+                  Check(e.State.PendingFinish is null && e.State.CurrentRound == 2, "Yıldırım: 1. tur sonunda oyun sürer");
+                  Ok(e.PassStart(1)); // 2. tur sonu: Ayşe 1900, Mehmet 1500 + %75(60)=45 → 1545 değil; Mehmet de +200 almıştı
+                  // Ayşe 1500+200+200=1900; Mehmet 1500+200=1700 +45 = 1745 → tek lider Ayşe
+                  Check(e.State.PendingFinish is { AutoFinish: false }, "Yıldırım: son tur manuel onaylı bitiş");
+                  Check(!e.State.PendingFinish!.AutoFinish, "Yıldırım: TargetWin otomatik duyurusu kullanılmaz");
+                  var memory = e.LiquidateAndEndSession()!;
+                  Check(memory.WinnerAnnouncement is null, "Yıldırım: WinnerAnnouncement null kalır");
+                  Eq(1900, e.GetPlayer(1)!.Balance, "Yıldırım: kazanan tasfiye bakiyesi");
+                  Eq(1745, e.GetPlayer(2)!.Balance, "Yıldırım: %75 tasfiye bakiyesi korundu");
+
+                  var tie2 = NewEngine(GameMode.Yildirim, rounds: 2, names: new[] { "Ayşe", "Mehmet" });
+                  Ok(tie2.BankTransaction(2, 400, "İki geçiş eşitlemesi"));
+                  Ok(tie2.PassStart(1));
+                  Ok(tie2.PassStart(1));
+                  Check(tie2.State.PendingFinish is { AutoFinish: false, IsTie: true }, "Yıldırım: tepede eşitlik uzatma seçeneği sunar");
+                  Ok(tie2.ContinueAfterTie());
+                  Check(tie2.State.IsOvertime && tie2.State.CurrentRound == 3, "Yıldırım: 3. uzatma turu");
+                  Ok(tie2.BankTransaction(2, 500, "Öne geçti"));
+                  Ok(tie2.PassStart(1));
+                  Check(tie2.State.PendingFinish is { IsTie: false } && tie2.State.PendingFinish.WinnerIds.Single() == 2, "Yıldırım: uzatmada tek lider kazanır");
+              }
+
+              // ── 10) Temel kural regresyonları + tr-TR biçimi en-US altında ──
+              {
+                  var e = NewEngine(GameMode.Miras, targetWealth: 5000, names: new[] { "Ayşe", "Mehmet" });
+                  Eq("1.500 TL", GameData.Tl(1500), "tr-TR: binlik nokta");
+                  Eq(63, WealthCalculator.PercentValue(50, 125), "tr-TR/en-US: yukarı yuvarlama kültürden bağımsız");
+                  Ok(e.AssignProperty(39, 1));
+                  Eq(320, e.GetKamuFonuSaleValue(e.GetProperty(39)!), "Miras: Kamu Fonu satışı %80");
+                  Ok(e.SellPropertyToKamuFonu(39));
+                  Eq(1820, e.GetPlayer(1)!.Balance, "Miras: %80 satış bakiyesi");
+                  Ok(e.SetKodes(2, true));
+                  Ok(e.PayKodesFine(2));
+                  Eq(1450, e.GetPlayer(2)!.Balance, "Kodes: 50 TL bedel");
+                  Check(!e.GetPlayer(2)!.IsInKodes, "Kodes: ödeme sonrası çıkış");
+                  Check(!e.SetModeOptions(GameMode.Klasik, 15, 3000).Success, "Şablon/mod kilidi: oturum sürerken mod değişmez");
+                  var special = e.State.Properties.Where(p => p.Type == PropertyType.OzelKare).ToList();
+                  foreach (var s in special) Check(!e.AssignProperty(s.Id, 1).Success, $"Özel kare {s.Id} sahiplenemez");
+                  AssertMirasBoardParity(e, "Temel işlemler sonrası Miras parite");
+              }
+          }
+          catch (Exception ex)
+          {
+              failures.Add("Beklenmeyen özel durum: " + ex.Message.Replace('\n', ' ').Replace('\r', ' '));
+          }
+
+          int total = passed + failures.Count;
+          string summary = $"MOTOR_RESULT {passed}/{total}";
+          Console.WriteLine(summary);
+          foreach (var failure in failures)
+              Console.WriteLine("FAIL: " + failure.Replace('\n', ' ').Replace('\r', ' '));
+
+          static string EscapeAnnotation(string text) =>
+              text.Replace("%", "%25").Replace('\r', ' ').Replace('\n', ' ');
+
+          if (failures.Count == 0)
+              Console.WriteLine($"::notice title=Motor::{EscapeAnnotation(summary)} TÜM KONTROLLER GEÇTİ");
+          else
+              Console.WriteLine($"::error title=Motor::{EscapeAnnotation(summary)} | {EscapeAnnotation(string.Join(" ; ", failures.Take(8)))}");
+
+          return failures.Count == 0 ? 0 : 1;
+          TONTIK_MOTOR
+
+          cd /tmp/motor
+          dotnet add /tmp/motor/Motor.csproj reference "$GITHUB_WORKSPACE/src/TontikMonopoly.Core/TontikMonopoly.Core.csproj" >/dev/null
+          dotnet run --project /tmp/motor/Motor.csproj -c Release
+
+      - name: Publish ve /tontikopoly/ en-US Chrome E2E
+        run: |
+          set -euo pipefail
+          dotnet publish src/TontikMonopoly.Web/TontikMonopoly.Web.csproj -c Release -o publish -warnaserror
+
+          cp publish/wwwroot/index.html publish/wwwroot/404.html
+          node --check publish/wwwroot/sw.js
+          mkdir -p /tmp/e2e
+          cd /tmp/e2e
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright-core@latest >/dev/null
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          echo "Chrome: $CHROME_BIN ($($CHROME_BIN --version))"
+          python3 /tmp/serve.py "$GITHUB_WORKSPACE/publish/wwwroot" 4173 >/tmp/tontik-serve.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/tontikopoly/ >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          cd /tmp/e2e
+          node /tmp/e2e/e2e.mjs
+          if [ -s /tmp/tontik-http-errors.log ]; then
+            echo "::error title=Statik Sunucu::4xx/5xx istekleri: $(tr '\n' ' ' < /tmp/tontik-http-errors.log | head -c 400)"
+            exit 1
+          fi
+          echo "::notice title=Statik Sunucu::/tontikopoly/ 4xx/5xx kaydi 0"
+          python3 - <<'TONTIK_PUBLISH'
+          import hashlib, json, pathlib
+          root = pathlib.Path('publish/wwwroot')
+          css = root / 'css' / 'app.css'
+          digest = hashlib.sha256(css.read_bytes()).hexdigest()[:12]
+          index = root / 'index.html'
+          html = index.read_text(encoding='utf-8')
+          old_base = '<base href="/" />'
+          assert old_base in html, 'base etiketi bulunamadı'
+          html = html.replace(old_base, '<base href="/tontikopoly/" />', 1)
+          old = 'href="css/app.css"'
+          assert old in html, 'app.css bağlantısı bulunamadı'
+          index.write_text(html.replace(old, f'href="css/app.css?v={digest}"', 1), encoding='utf-8')
+
+          excluded = {'sw.js', '404.html'}
+          assets = sorted(
+              p for p in root.rglob('*')
+              if p.is_file()
+              and p.suffix not in {'.br', '.gz'}
+              and p.relative_to(root).as_posix() not in excluded
+          )
+          paths = [p.relative_to(root).as_posix() for p in assets]
+          for required in ('index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'css/app.css'):
+              assert required in paths, f'PWA zorunlu dosya eksik: {required}'
+          fingerprint = hashlib.sha256()
+          for asset, rel in zip(assets, paths):
+              fingerprint.update(rel.encode('utf-8'))
+              fingerprint.update(b'\0')
+              fingerprint.update(hashlib.sha256(asset.read_bytes()).digest())
+          build_id = fingerprint.hexdigest()[:12]
+          sw = root / 'sw.js'
+          sw_text = sw.read_text(encoding='utf-8')
+          assert '"__TONTIK_BUILD_ID__"' in sw_text and '/* __TONTIK_PRECACHE__ */' in sw_text, 'sw.js yer tutucuları bulunamadı'
+          sw_text = sw_text.replace('"__TONTIK_BUILD_ID__"', json.dumps(build_id), 1)
+          sw_text = sw_text.replace('/* __TONTIK_PRECACHE__ */', ',\n    '.join(json.dumps(p, ensure_ascii=False) for p in paths), 1)
+          sw.write_text(sw_text, encoding='utf-8')
+          ( root / 'expected-assets.json' ).write_text(json.dumps(paths), encoding='utf-8')
+          print(f'base=/tontikopoly/ app.css?v={digest} pwa={build_id} ({len(paths)} dosya)')
+          TONTIK_PUBLISH
+          cat > /tmp/serve.py <<'TONTIK_SERVE'
+          import functools
+          import http.server
+          import pathlib
+          import sys
+
+          ROOT = pathlib.Path(sys.argv[1]).resolve()
+          PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 4173
+          ERROR_LOG = pathlib.Path('/tmp/tontik-http-errors.log')
+          ERROR_LOG.write_text('', encoding='utf-8')
+
+
+          class SubPathHandler(http.server.SimpleHTTPRequestHandler):
+              def translate_path(self, path):
+                  clean = path.split('?', 1)[0].split('#', 1)[0]
+                  if clean in ('/', ''):
+                      clean = '/tontikopoly/'
+                  if clean.startswith('/tontikopoly/'):
+                      clean = clean[len('/tontikopoly'):]
+                  return str(ROOT / clean.lstrip('/'))
+
+              def log_request(self, code='-', size='-'):
+                  super().log_request(code, size)
+                  try:
+                      status = int(code)
+                  except (TypeError, ValueError):
+                      return
+                  if status >= 400:
+                      with ERROR_LOG.open('a', encoding='utf-8') as fh:
+                          fh.write(f'{status} {self.path}\n')
+
+
+          handler = functools.partial(SubPathHandler, directory=str(ROOT))
+          server = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), handler)
+          print(f'Serving {ROOT} at http://127.0.0.1:{PORT}/tontikopoly/', flush=True)
+          server.serve_forever()
+          TONTIK_SERVE
+          cat > /tmp/e2e/e2e.mjs <<'TONTIK_E2E'
+          import { chromium } from 'playwright-core';
+          import fs from 'node:fs';
+
+          const BASE = process.env.E2E_BASE || 'http://127.0.0.1:4173/tontikopoly/';
+          const CHROME = process.env.CHROME_BIN || '/usr/bin/google-chrome';
+
+          let passed = 0;
+          let suitesPassed = 0;
+          const failures = [];
+          const suiteSummaries = [];
+          const runtimeErrors = [];
+
+          function check(cond, name) {
+            if (cond) { passed++; return true; }
+            failures.push(name);
+            return false;
+          }
+          function eq(expected, actual, name) {
+            return check(Object.is(expected, actual), `${name} (beklenen=${JSON.stringify(expected)}, gerçek=${JSON.stringify(actual)})`);
+          }
+          const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+          const browser = await chromium.launch({
+            executablePath: CHROME,
+            headless: true,
+            args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required']
+          });
+
+          async function newPage(viewport = { width: 1280, height: 800 }) {
+            const context = await browser.newContext({ locale: 'en-US', acceptDownloads: true, viewport });
+            const page = await context.newPage();
+            const nativeDialogs = [];
+            page.on('dialog', async d => { nativeDialogs.push(d.message()); await d.dismiss(); });
+            page.on('pageerror', err => runtimeErrors.push(`pageerror: ${err.message}`.replace(/\s+/g, ' ')));
+            page.on('console', msg => {
+              if (msg.type() === 'error') runtimeErrors.push(`console.error: ${msg.text()}`.replace(/\s+/g, ' '));
+            });
+            page.on('response', res => {
+              if (res.status() >= 400) runtimeErrors.push(`HTTP ${res.status()} ${res.url()}`);
+            });
+
+            await page.addInitScript(() => {
+              window.__downloads = [];
+              window.__celebrations = [];
+              window.__historyWrites = 0;
+              window.__autoFinishObs = [];
+
+              const scanAutoFinish = () => {
+                const modal = document.querySelector('[data-auto-finish="true"]');
+                if (!modal) return;
+                const title = modal.querySelector('#auto-finish-title');
+                const amount = modal.querySelector('[data-auto-finish-amount]');
+                if (!title || !amount) return;
+                const key = title.textContent.trim() + '|' + amount.textContent.trim();
+                if (window.__autoFinishObs.some(x => x.key === key)) return;
+                const tr = title.getBoundingClientRect();
+                const ar = amount.getBoundingClientRect();
+                window.__autoFinishObs.push({
+                  key,
+                  title: title.textContent.trim(),
+                  amount: amount.textContent.trim().replace(/\s+/g, ' '),
+                  gap: Math.round((ar.top - tr.bottom) * 100) / 100,
+                  titleMarginBottom: getComputedStyle(title).marginBottom,
+                  titleWidth: Math.round(tr.width),
+                  connected: true
+                });
+              };
+              new MutationObserver(scanAutoFinish).observe(document.documentElement, { childList: true, subtree: true });
+
+              const hook = () => {
+                const t = window.tontik;
+                if (!t || t.__e2eHooked || typeof t.download !== 'function' || typeof t.set !== 'function') return;
+                t.__e2eHooked = true;
+                const origDownload = t.download.bind(t);
+                t.download = async (name, text) => {
+                  window.__downloads.push({ name, text });
+                  // Yalnızca test gözlemi: otomatik bitiş penceresi DOM'da birkaç kare daha kalsın.
+                  await new Promise(r => setTimeout(r, 160));
+                  return origDownload(name, text);
+                };
+                const origCelebrate = typeof t.celebrate === 'function' ? t.celebrate.bind(t) : null;
+                t.celebrate = label => {
+                  window.__celebrations.push({ label, at: performance.now() });
+                  return origCelebrate ? origCelebrate(label) : -1;
+                };
+                const origSet = t.set.bind(t);
+                t.set = async (key, value) => {
+                  if (key === 'history-v1') window.__historyWrites++;
+                  return origSet(key, value);
+                };
+              };
+              const timer = setInterval(() => { hook(); if (window.tontik?.__e2eHooked) clearInterval(timer); }, 5);
+            });
+
+            return { context, page, nativeDialogs };
+          }
+
+          async function openSetup(page) {
+            await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+            await page.locator('button.start-btn').waitFor({ state: 'visible', timeout: 60000 });
+            await page.waitForFunction(() => window.tontik && window.tontik.__e2eHooked === true, null, { timeout: 30000 });
+          }
+
+          async function addPlayers(page, names) {
+            const before = await page.locator('.setup-player').count();
+            for (let i = 0; i < names.length; i++) {
+              await page.locator('form.add-player input[placeholder="Oyuncu adı"]').fill(names[i]);
+              await page.locator('form.add-player button[type="submit"]').click();
+              await page.waitForFunction(
+                expected => document.querySelectorAll('.setup-player').length === expected,
+                before + i + 1,
+                { timeout: 10000 }
+              );
+            }
+            const after = await page.locator('.setup-player').count();
+            eq(before + names.length, after, `Kurulum: ${names.length} oyuncu eklendi (önceki ${before})`);
+          }
+
+          async function startSession(page, { mode = 'Klasik', targetWealth = null, rounds = null, players = ['Ayşe', 'Mehmet'] } = {}) {
+            await page.locator(`button.mode-option:has-text("${mode}")`).first().click();
+            if (targetWealth !== null) {
+              const preset = page.locator(`.preset-row button:has-text("${targetWealth.toLocaleString('tr-TR')} TL")`);
+              if (await preset.count()) await preset.first().click();
+              else {
+                const input = page.getByLabel('Serbest hedef servet');
+                await input.fill(String(targetWealth));
+                await input.blur();
+              }
+              await page.waitForFunction(v => document.querySelector('input[aria-label="Serbest hedef servet"]')?.value === String(v), targetWealth);
+            }
+            if (rounds !== null) {
+              const input = page.locator('.mode-config input[type="number"]').first();
+              await input.fill(String(rounds));
+              await input.blur();
+              await page.waitForFunction(v => document.querySelector('.mode-config input[type="number"]')?.value === String(v), rounds);
+            }
+            await addPlayers(page, players);
+            await page.locator('button.start-btn').click();
+            await page.locator('header.game-header').waitFor({ state: 'visible', timeout: 15000 });
+          }
+
+          function playerCard(page, index, expectedName) {
+            const card = page.locator('.tab-body .player-panel').nth(index);
+            return { card, expectedName };
+          }
+
+          async function bankAdd(page, playerName, amount) {
+            const panel = page.locator('.tab-body > section.panel').first();
+            await panel.locator('select.text-input').first().selectOption({ label: playerName });
+            const amountInput = panel.locator('input[placeholder="örn. -150"]');
+            await amountInput.fill(String(amount));
+            await amountInput.blur();
+            await panel.locator('button:has-text("Uygula")').click();
+            await sleep(120);
+          }
+
+          async function assignDeed(page, deedName, ownerName, { buildHouse = false, mortgage = false } = {}) {
+            await page.locator('.tab-nav button:has-text("Emlak")').click();
+            await page.locator(`button.prop-button:has-text("${deedName}")`).first().click();
+            const modal = page.locator('.overlay .modal');
+            await modal.waitFor({ state: 'visible' });
+            const chip = modal.locator('.summary-chip', { hasText: `Sahip: ${ownerName}` });
+            if (!(await chip.count())) {
+              await modal.locator('select.text-input').first().selectOption({ label: ownerName });
+              await modal.locator('button:has-text("Ata")').click();
+              await chip.waitFor({ state: 'visible', timeout: 10000 });
+            }
+            if (buildHouse) {
+              await modal.locator('button:has-text("+ Ev/Konak Kur")').click();
+              await modal.locator('.summary-chip', { hasText: 'Ev: 1 / 5' }).waitFor({ state: 'visible', timeout: 10000 });
+            }
+            if (mortgage) {
+              await modal.locator('button:has-text("İpotek Et (")').click();
+              await modal.locator('.summary-chip', { hasText: 'İpotekli' }).waitFor({ state: 'visible', timeout: 10000 });
+            }
+            await modal.locator('button[aria-label="Kapat"]').click();
+            await page.locator('.overlay').waitFor({ state: 'detached', timeout: 10000 });
+            await page.locator('.tab-nav button:has-text("Oyuncular")').click();
+          }
+
+          async function boardRow(page, playerId) {
+            const cells = await page.locator(`.board-wealth-table tbody tr[data-player-id="${playerId}"] td`).allInnerTexts();
+            return cells.map(s => s.replace(/\s+/g, ' ').trim());
+          }
+
+          async function headerEndButtons(page, label) {
+            const actions = page.locator('.game-header .header-actions');
+            const endCount = await actions.locator('button', { hasText: 'Oturumu Bitir' }).count();
+            const newCount = await page.getByRole('button', { name: 'Yeni Oturum' }).count();
+            const headerText = (await actions.innerText()).replace(/\s+/g, ' ').trim();
+            eq(1, endCount, `${label}: başlıkta tam 1 'Oturumu Bitir' düğmesi`);
+            eq(0, newCount, `${label}: 'Yeni Oturum' düğmesi yok`);
+            check(!headerText.includes('Yeni Oturum'), `${label}: üst çubuk metninde 'Yeni Oturum' yok`);
+          }
+
+          async function readHistory(page) {
+            return page.evaluate(async () => {
+              const raw = await window.tontik.get('history-v1');
+              return raw ? JSON.parse(raw) : [];
+            });
+          }
+
+          async function measureBanner(page) {
+            return page.evaluate(() => {
+              const banner = document.querySelector('[data-winner-announcement="true"]');
+              if (!banner) return null;
+              const title = banner.querySelector('.winner-announcement-title');
+              const detail = banner.querySelector('.winner-announcement-detail');
+              const tr = title.getBoundingClientRect();
+              const dr = detail.getBoundingClientRect();
+              return {
+                title: title.textContent.trim(),
+                detail: detail.textContent.trim().replace(/\s+/g, ' '),
+                gap: Math.round((dr.top - tr.bottom) * 100) / 100,
+                gridGap: getComputedStyle(banner).rowGap,
+                titleDisplay: getComputedStyle(title).display,
+                detailDisplay: getComputedStyle(detail).display,
+                scrollY: window.scrollY,
+                overflowX: document.documentElement.scrollWidth - window.innerWidth
+              };
+            });
+          }
+
+          async function runSuite(name, fn) {
+            const beforePassed = passed;
+            const beforeFailures = failures.length;
+            const beforeErrors = runtimeErrors.length;
+            try {
+              await fn();
+            } catch (err) {
+              failures.push(`${name}: beklenmeyen hata: ${String(err && err.message || err).replace(/\s+/g, ' ').slice(0, 400)}`);
+            }
+            const suiteChecks = passed - beforePassed;
+            const suiteFails = failures.length - beforeFailures;
+            const suiteErrs = runtimeErrors.length - beforeErrors;
+            const ok = suiteFails === 0 && suiteErrs === 0;
+            if (ok) suitesPassed++;
+            const line = `${ok ? 'PASS' : 'FAIL'} ${name}: ${suiteChecks} kontrol, ${suiteFails} hata, ${suiteErrs} konsol/sayfa/HTTP hatası`;
+            suiteSummaries.push(line);
+            console.log(line);
+            if (!ok) {
+              for (const f of failures.slice(beforeFailures)) console.log('  FAIL -> ' + f);
+              for (const e of runtimeErrors.slice(beforeErrors)) console.log('  ERR  -> ' + e);
+            }
+          }
+
+          // ── S1: Klasik + tek 'Oturumu Bitir' üst çubuk akışı ──
+          await runSuite('S1 Klasik + tek Oturumu Bitir', async () => {
+            const { context, page, nativeDialogs } = await newPage();
+            try {
+              await openSetup(page);
+              await startSession(page, { mode: 'Klasik' });
+              await headerEndButtons(page, 'S1');
+              const buttons = (await page.locator('.game-header .header-actions').innerText()).replace(/\s+/g, ' ');
+              check(buttons.includes('Dışa Aktar') && buttons.includes('İçe Aktar') && buttons.includes('Oturumu Bitir'), 'S1: diğer üst çubuk eylemleri korundu');
+
+              eq('tam-fiyat', await page.locator('.board-wealth-table').getAttribute('data-wealth-kind'), 'S1: Klasik tablo tam-fiyat');
+              eq(4, await page.locator('.board-wealth-table thead th').count(), 'S1: Klasik tablo 4 sütun');
+              check(((await page.locator('.board-wealth-panel .panel-head').innerText()).includes('tam tapu fiyatı')), 'S1: Klasik panel alt başlığı tam tapu fiyatı');
+
+              await assignDeed(page, 'Nuru Bedii', 'Ayşe');
+              const ayseCells = await boardRow(page, 1);
+              eq('1.900 TL', ayseCells.at(-1), 'S1: Klasik tablo Nuru Bedii tam fiyatıyla 1.900 TL');
+              eq('1', await page.locator('.board-wealth-table tbody tr').first().getAttribute('data-player-id'), 'S1: Klasik lider Ayşe');
+
+              await page.locator('.game-header button:has-text("Oturumu Bitir")').click();
+              const select = page.locator('select[data-amount-kind="nakit"]');
+              await select.waitFor({ state: 'visible' });
+              eq(0, nativeDialogs.length, 'S1: Oturumu Bitir onay penceresi (confirm) açmaz, kazanan ekranını açar');
+              eq(['Kazanan yok', 'Ayşe (1.500 TL)', 'Mehmet (1.500 TL)'], await select.locator('option').allInnerTexts(), 'S1: Klasik seçenekler nakit');
+              eq('0', await select.inputValue(), 'S1: Klasik varsayılan Kazanan yok');
+              await page.locator('.overlay button:has-text("Vazgeç")').click();
+              await page.locator('.overlay').waitFor({ state: 'detached' });
+              eq(0, (await readHistory(page)).length, 'S1: Vazgeç anı kaydetmez');
+
+              await page.locator('.game-header button:has-text("Oturumu Bitir")').click();
+              await page.locator('select[data-amount-kind="nakit"]').selectOption('1');
+              const downloadPromise = page.waitForEvent('download', { timeout: 15000 });
+              await page.locator('.overlay button:has-text("Bitir ve Kaydet")').click();
+              const download = await downloadPromise;
+              check(download.suggestedFilename().startsWith('tontikopoly-ani-'), 'S1: anı JSON indirildi');
+              await page.locator('.setup button.start-btn').waitFor({ state: 'visible', timeout: 15000 });
+              eq(0, await page.locator('header.game-header').count(), 'S1: kaydet ve bitir kurulum ekranına döner');
+              const history = await readHistory(page);
+              eq(1, history.length, 'S1: 1 anı kaydedildi');
+              eq(1, history[0].winnerId, 'S1: anı kazananı Ayşe');
+              eq(null, history[0].finalWealth ?? null, 'S1: Klasik manuel bitiş tasfiye etmez');
+              eq(1, history[0].state.properties.find(p => p.id === 39)?.ownerId ?? null, 'S1: anıda Nuru Bedii hâlâ Ayşe’de');
+              eq(2, await page.locator('.setup-player').count(), 'S1: kurulumda oyuncular korunur');
+              const celebrations = await page.evaluate(() => window.__celebrations);
+              eq(1, celebrations.length, 'S1: kazananlı bitişte 1 kutlama');
+              eq('Ayşe', celebrations[0]?.label, 'S1: kutlama etiketi');
+            } finally {
+              await context.close();
+            }
+          });
+
+          // ── S2: Yıldırım — tablo tam fiyat, kazanan ekranı nakit, bitiş %75/%50 ──
+          await runSuite('S2 Yıldırım değişmezleri', async () => {
+            const { context, page } = await newPage();
+            try {
+              await openSetup(page);
+              await startSession(page, { mode: 'Yıldırım', rounds: 2 });
+              await headerEndButtons(page, 'S2');
+              eq('tam-fiyat', await page.locator('.board-wealth-table').getAttribute('data-wealth-kind'), 'S2: Yıldırım tablo tam-fiyat');
+              await assignDeed(page, 'Nuru Bedii', 'Mehmet');
+              eq('1.900 TL', (await boardRow(page, 2)).at(-1), 'S2: Yıldırım canlı tablo tam tapu 1.900 TL (%75 değil)');
+              eq('Net Servet: 1.800 TL', (await playerCard(page, 1).card.locator('.net-worth').innerText()).trim(), 'S2: Yıldırım oyuncu kartı %75 net servetini korur');
+
+              await page.locator('.game-header button:has-text("Oturumu Bitir")').click();
+              const select = page.locator('select[data-amount-kind="nakit"]');
+              await select.waitFor({ state: 'visible' });
+              eq(['Kazanan yok', 'Ayşe (1.500 TL)', 'Mehmet (1.500 TL)'], await select.locator('option').allInnerTexts(), 'S2: Yıldırım kazanan ekranı nakit');
+              await page.locator('.overlay button:has-text("Vazgeç")').click();
+              await page.locator('.overlay').waitFor({ state: 'detached' });
+
+              const aysePass = playerCard(page, 0).card.locator('button.pass-start-btn');
+              await aysePass.click();
+              await page.locator('.mode-strip', { hasText: 'Tur 2 / 2' }).waitFor({ state: 'visible' });
+              check((await page.locator('.mode-strip').innerText()).includes('Son tur!'), 'S2: son tur uyarısı');
+              await aysePass.click();
+              await page.locator('#finish-title').waitFor({ state: 'visible' });
+              eq('Kazanan: Ayşe', (await page.locator('#finish-title').innerText()).trim(), 'S2: Yıldırım son tur kazananı onaylı pencerede');
+              check((await page.locator('.overlay').innerText()).includes('Mülk (%75)') && (await page.locator('.overlay').innerText()).includes('Ev/Konak (%50)'), 'S2: Yıldırım tasfiye oranları %75/%50 korundu');
+              const dl = page.waitForEvent('download', { timeout: 15000 });
+              await page.locator('.overlay button:has-text("Tasfiye Et ve Oturumu Bitir")').click();
+              await dl;
+              await page.locator('.setup button.start-btn').waitFor({ state: 'visible', timeout: 15000 });
+              const history = await readHistory(page);
+              eq(1, history.length, 'S2: Yıldırım anısı kaydedildi');
+              eq(null, history[0].winnerAnnouncement ?? null, 'S2: Yıldırım WinnerAnnouncement null');
+              eq(1800, history[0].state.players.find(p => p.id === 2)?.balance, 'S2: Mehmet %75 tasfiye bakiyesi 1.800');
+            } finally {
+              await context.close();
+            }
+          });
+
+          // ── S3: Miras — tablo == kazanan ekranı == oyuncu kartı (%80 + %125 − ipotek) ──
+          await runSuite('S3 Miras tablo = kazanan ekranı paritesi', async () => {
+            const { context, page } = await newPage();
+            try {
+              await openSetup(page);
+              await startSession(page, { mode: 'Miras', targetWealth: 2500 });
+              await headerEndButtons(page, 'S3');
+              eq('net-servet', await page.locator('.board-wealth-table').getAttribute('data-wealth-kind'), 'S3: Miras tablo net-servet');
+              eq(6, await page.locator('.board-wealth-table thead th').count(), 'S3: Miras tablo 6 sütunlu tam döküm');
+              const headText = (await page.locator('.board-wealth-panel').innerText()).replace(/\s+/g, ' ');
+              check(headText.includes('Mülk (%80)') && headText.includes('Ev/Konak (%125)') && headText.includes('İpotek −'), 'S3: Miras sütun başlıkları %80 / %125 / ipotek');
+
+              await assignDeed(page, 'Nuru Bedii', 'Mehmet');
+              eq('1.820 TL', (await boardRow(page, 2)).at(-1), 'S3: Miras tablo %80 üzerinden 1.820 TL (eski hatalı 1.900 değil)');
+              eq('2', await page.locator('.board-wealth-table tbody tr').first().getAttribute('data-player-id'), 'S3: Miras lider Mehmet');
+
+              await assignDeed(page, 'Nurs Köyü', 'Mehmet');
+              await assignDeed(page, 'Sav', 'Mehmet');
+              await assignDeed(page, 'Nurs Köyü', 'Mehmet', { buildHouse: true });
+              await assignDeed(page, 'Cep İstasyonu', 'Mehmet', { mortgage: true });
+
+              const cells = await boardRow(page, 2);
+              eq('1.550', cells[1], 'S3: Miras tablo nakit 1.550');
+              eq('576', cells[2], 'S3: Miras tablo mülk %80 = 576');
+              eq('63', cells[3], 'S3: Miras tablo ev %125 = 63');
+              eq('−110', cells[4], 'S3: Miras tablo ipotek kaldırma −110');
+              eq('2.079 TL', cells[5], 'S3: Miras tablo toplam = 2.079 TL');
+              const stripText = (await playerCard(page, 1).card.locator('.net-worth').innerText()).trim();
+              eq('Net Servet: 2.079 TL', stripText, 'S3: oyuncu şeridi net serveti tabloyla aynı');
+
+              await page.locator('.game-header button:has-text("Oturumu Bitir")').click();
+              const select = page.locator('select[data-amount-kind="net-servet"]');
+              await select.waitFor({ state: 'visible' });
+              const options = await select.locator('option').allInnerTexts();
+              eq('Mehmet — Servet: 2.079 TL (nakit 1.550 TL) · Önerilen', options[2], 'S3: kazanan ekranı önerilen tutarı tabloyla birebir aynı');
+              eq('2', await select.inputValue(), 'S3: en yüksek net servetli Mehmet önerilir');
+              const hint = (await page.locator('.end-winner-hint').innerText()).replace(/\s+/g, ' ');
+              check(hint.includes('2.079 TL net servet'), 'S3: öneri ipucu da 2.079 TL');
+              const tableAmount = cells[5].match(/[\d.]+/)?.[0];
+              const pickerAmount = options[2].match(/Servet: ([\d.]+) TL/)?.[1];
+              const stripAmount = stripText.match(/Net Servet: ([\d.]+) TL/)?.[1];
+              check(tableAmount === '2.079' && tableAmount === pickerAmount && tableAmount === stripAmount, `S3: üç yüzeyde tek rakam (${tableAmount} = ${pickerAmount} = ${stripAmount})`);
+              await page.locator('.overlay button:has-text("Vazgeç")').click();
+              await page.locator('.overlay').waitFor({ state: 'detached' });
+              eq(0, (await readHistory(page)).length, 'S3: Vazgeç kayıt üretmez');
+            } finally {
+              await context.close();
+            }
+          });
+
+          // ── S4: Miras otomatik kazanma — hedef kontrolü == tablo; başlık/tutar boşluğu pencere + bant ──
+          await runSuite('S4 Miras otomatik kazanma + duyuru boşluğu', async () => {
+            const { context, page } = await newPage();
+            try {
+              await openSetup(page);
+              await startSession(page, { mode: 'Miras', targetWealth: 2500 });
+              await bankAdd(page, 'Mehmet', 700); // 2.200 nakit
+              await assignDeed(page, 'Nuru Bedii', 'Mehmet'); // +320 (%80) → 2.520 net
+              const tableBefore = (await boardRow(page, 2)).at(-1);
+              eq('2.520 TL', tableBefore, 'S4: hedef aşımında tablo 2.520 TL');
+              check((await page.locator('.mode-strip').innerText()).includes('Hedef aşıldı — tur sonu bekleniyor'), 'S4: tur ortasında bitmez, tur sonu beklenir');
+
+              await playerCard(page, 0).card.locator('button.pass-start-btn').click();
+              await page.locator('[data-winner-announcement="true"]').waitFor({ state: 'visible', timeout: 15000 });
+
+              const obs = await page.evaluate(() => window.__autoFinishObs);
+              eq(1, obs.length, 'S4: otomatik bitiş penceresi gösterildi');
+              eq('Mehmet kazandı! Hedefe ulaştı', obs[0]?.title, 'S4: pencere başlığı');
+              eq('En yüksek net servet: 2.520 TL', obs[0]?.amount, 'S4: pencere tutar satırı hedef kontrolü rakamıyla aynı');
+              check((obs[0]?.gap ?? -1) >= 10, `S4: pencerede başlık–tutar dikey boşluğu ${obs[0]?.gap}px (≥10px)`);
+              eq('12px', obs[0]?.titleMarginBottom, 'S4: pencere başlığı margin-bottom 12px');
+
+              const banner = await measureBanner(page);
+              check(banner !== null, 'S4: kurulum kazanan bandı var');
+              eq('Mehmet kazandı! Hedefe ulaştı', banner.title, 'S4: bant başlığı');
+              check(banner.detail.startsWith('2.520 TL net servet · Hedef 2.500 TL · 1. tur sonu.'), 'S4: bant tutar/özet satırı');
+              check(banner.gap >= 8, `S4: bantta başlık–tutar boşluğu ${banner.gap}px (≥8px)`);
+              eq('8px', banner.gridGap, 'S4: bant grid gap 8px');
+              eq('block', banner.titleDisplay, 'S4: bant başlığı blok');
+              eq('block', banner.detailDisplay, 'S4: bant tutar satırı blok');
+              eq(0, banner.scrollY, 'S4: duyuru sonrası sayfa başta');
+              check(banner.overflowX <= 1, `S4: yatay sayfa taşması yok (${banner.overflowX}px)`);
+
+              const history = await readHistory(page);
+              eq(1, history.length, 'S4: tek anı kaydedildi');
+              eq(1, await page.evaluate(() => window.__historyWrites), 'S4: history-v1 tam 1 kez yazıldı');
+              const mem = history[0];
+              eq('Mehmet kazandı! Hedefe ulaştı', mem.winnerAnnouncement, 'S4: anı duyurusu');
+              eq([2], mem.winnerIds, 'S4: anı kazananı Mehmet');
+              eq(2520, mem.finalWealth?.find(w => w.playerId === 2)?.netWealth, 'S4: anı net servet dökümü 2.520 == tablo');
+              eq(2520, mem.state.players.find(p => p.id === 2)?.balance, 'S4: tasfiye bakiyesi 2.520');
+              const logs = mem.state.gameLog.map(l => l.description).join('\n');
+              check(logs.includes('Mehmet kazandı! Hedefe ulaştı. Net servet: Mehmet (2.520 TL).'), 'S4: günlükte başlık ve tutar noktayla ayrıldı');
+              check(!logs.includes('Hedefe ulaştı Net servet'), 'S4: günlükte bitişik başlık+tutar yok');
+              eq(1, await page.evaluate(() => window.__downloads.length), 'S4: 1 anı dosyası indirildi');
+              const celebrations = await page.evaluate(() => window.__celebrations);
+              eq(1, celebrations.length, 'S4: 1 kutlama planlandı');
+              eq('Mehmet', celebrations[0]?.label, 'S4: kutlama etiketi Mehmet');
+              eq(2, await page.locator('.setup-player').count(), 'S4: kurulumda oyuncular korundu');
+            } finally {
+              await context.close();
+            }
+          });
+
+          // ── S5: Miras özel hedef + ortak kazanan duyurusu ve boşluğu ──
+          await runSuite('S5 Miras ortak kazanan + boşluk', async () => {
+            const { context, page } = await newPage();
+            try {
+              await openSetup(page);
+              await startSession(page, { mode: 'Miras', targetWealth: 2200 });
+              await bankAdd(page, 'Ayşe', 700);   // 2.200 → geçişle 2.400
+              await bankAdd(page, 'Mehmet', 900); // 2.400
+              eq('2.200 TL', (await boardRow(page, 1)).at(-1), 'S5: geçiş öncesi Ayşe tablo 2.200');
+              eq('2.400 TL', (await boardRow(page, 2)).at(-1), 'S5: geçiş öncesi Mehmet tablo 2.400');
+              await playerCard(page, 0).card.locator('button.pass-start-btn').click();
+              await page.locator('[data-winner-announcement="true"]').waitFor({ state: 'visible', timeout: 15000 });
+
+              const obs = await page.evaluate(() => window.__autoFinishObs);
+              eq('Ayşe & Mehmet kazandı! Hedefe ulaştı', obs[0]?.title, 'S5: pencere ortak başlık');
+              eq('En yüksek net servet: 2.400 TL', obs[0]?.amount, 'S5: pencere ortak tutar');
+              check((obs[0]?.gap ?? -1) >= 10, `S5: pencere boşluğu ${obs[0]?.gap}px`);
+              const banner = await measureBanner(page);
+              eq('Ayşe & Mehmet kazandı! Hedefe ulaştı', banner.title, 'S5: bant ortak başlık');
+              check(banner.detail.startsWith('2.400 TL net servet · Hedef 2.200 TL'), 'S5: bant tutar + özel hedef');
+              check(banner.gap >= 8, `S5: bant boşluğu ${banner.gap}px`);
+              const history = await readHistory(page);
+              eq(1, history.length, 'S5: tek anı');
+              eq(null, history[0].winnerId ?? null, 'S5: ortak kazananda WinnerId null');
+              eq([1, 2], history[0].winnerIds, 'S5: iki kazanan da kayıtlı');
+              eq(1, await page.evaluate(() => window.__historyWrites), 'S5: tek history yazımı');
+              eq('Ayşe & Mehmet', (await page.evaluate(() => window.__celebrations))[0]?.label, 'S5: ortak kutlama etiketi');
+            } finally {
+              await context.close();
+            }
+          });
+
+          // ── S6: Uzun adlar + dar ekran (375 / 320 px) + yeniden yükleme sonrası tek düğme ──
+          await runSuite('S6 Uzun ad + 375/320px yerleşim', async () => {
+            const { context, page } = await newPage({ width: 375, height: 720 });
+            try {
+              await openSetup(page);
+              const longA = 'Aleksanderyıldırımözdemi';
+              const longB = 'Muhammedmustafaçelikkanı';
+              eq(24, [...longA].length, 'S6: 1. ad 24 karakter');
+              eq(24, [...longB].length, 'S6: 2. ad 24 karakter');
+              await startSession(page, { mode: 'Miras', targetWealth: 2500, players: [longA, longB] });
+              await headerEndButtons(page, 'S6-375');
+              await bankAdd(page, longB, 1100); // 2.600 net
+              eq('2.600 TL', (await boardRow(page, 2)).at(-1), 'S6: uzun adlı oyuncu tablo tutarı 2.600');
+
+              // Yeniden yüklemede oturum ve mod-uyumlu tablo korunur.
+              await page.reload({ waitUntil: 'domcontentloaded' });
+              await page.locator('header.game-header').waitFor({ state: 'visible', timeout: 60000 });
+              await headerEndButtons(page, 'S6-reload');
+              eq('net-servet', await page.locator('.board-wealth-table').getAttribute('data-wealth-kind'), 'S6: reload sonrası Miras net-servet tablosu');
+              eq('2.600 TL', (await boardRow(page, 2)).at(-1), 'S6: reload sonrası tablo tutarı 2.600');
+
+              await playerCard(page, 0).card.locator('button.pass-start-btn').click();
+              await page.locator('[data-winner-announcement="true"]').waitFor({ state: 'visible', timeout: 15000 });
+              const obs = await page.evaluate(() => window.__autoFinishObs);
+              eq(`${longB} kazandı! Hedefe ulaştı`, obs[0]?.title, 'S6: uzun adlı pencere başlığı');
+              check((obs[0]?.gap ?? -1) >= 10, `S6: 375px pencere başlık–tutar boşluğu ${obs[0]?.gap}px`);
+
+              for (const width of [375, 320]) {
+                await page.setViewportSize({ width, height: 640 });
+                await sleep(120);
+                const banner = await measureBanner(page);
+                check(banner.gap >= 8, `S6: ${width}px bant başlık–tutar boşluğu ${banner.gap}px`);
+                check(banner.overflowX <= 1, `S6: ${width}px yatay sayfa taşması yok (${banner.overflowX}px)`);
+              }
+
+              // Kurulumdan yeni oturum başlatınca 320px'de de başlıkta yalnızca Oturumu Bitir görünür ve çalışır.
+              await startSession(page, { mode: 'Klasik', players: [] });
+              await headerEndButtons(page, 'S6-320');
+              const endBox = await page.locator('.game-header button:has-text("Oturumu Bitir")').boundingBox();
+              check(endBox && endBox.x >= 0 && endBox.x + endBox.width <= 321, `S6: 320px'de Oturumu Bitir görünür alanda (${JSON.stringify(endBox)})`);
+              await page.locator('.game-header button:has-text("Oturumu Bitir")').click();
+              await page.locator('select[data-amount-kind="nakit"]').waitFor({ state: 'visible' });
+              await page.locator('.overlay button:has-text("Vazgeç")').click();
+              eq(1, (await readHistory(page)).length, 'S6: Vazgeç önceki anıyı korudu');
+            } finally {
+              await context.close();
+            }
+          });
+
+          // ── S7: PWA çevrimdışı + tema düğmesi regresyonu ──
+          await runSuite('S7 PWA çevrimdışı + tema', async () => {
+            const { context, page } = await newPage();
+            try {
+              await openSetup(page);
+              const manifest = await (await page.request.get(BASE + 'manifest.json')).json();
+              eq('Tontikopoly', manifest.name, 'S7: manifest adı');
+              eq('standalone', manifest.display, 'S7: manifest standalone');
+              const swText = await (await page.request.get(BASE + 'sw.js')).text();
+              check(!swText.includes('__TONTIK_BUILD_ID__') && !swText.includes('/* __TONTIK_PRECACHE__ */'), 'S7: sw.js yayın yer tutucuları dolduruldu');
+
+              await startSession(page, { mode: 'Miras', targetWealth: 2500 });
+              const themeBtn = page.locator('.game-header button.theme-toggle');
+              eq('false', await themeBtn.getAttribute('aria-pressed'), 'S7: başlangıç açık tema aria-pressed=false');
+              await themeBtn.click();
+              await page.waitForFunction(() => document.querySelector('button.theme-toggle')?.getAttribute('aria-pressed') === 'true');
+              eq('dark', await page.evaluate(() => localStorage.getItem('tontik-theme')), 'S7: koyu tercih kaydedildi');
+
+              await page.evaluate(async () => {
+                const reg = await navigator.serviceWorker.ready;
+                if (!navigator.serviceWorker.controller) {
+                  await new Promise(resolve => {
+                    navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true });
+                    setTimeout(resolve, 8000);
+                  });
+                }
+                return reg.scope;
+              });
+              await page.reload({ waitUntil: 'domcontentloaded' });
+              await page.locator('header.game-header').waitFor({ state: 'visible', timeout: 60000 });
+              check(await page.evaluate(() => !!navigator.serviceWorker.controller), 'S7: service worker kontrolü aktif');
+              eq('true', await page.locator('.game-header button.theme-toggle').getAttribute('aria-pressed'), 'S7: reload sonrası koyu tema korundu');
+
+              await context.setOffline(true);
+              await page.reload({ waitUntil: 'domcontentloaded' });
+              await page.locator('header.game-header').waitFor({ state: 'visible', timeout: 60000 });
+              eq('net-servet', await page.locator('.board-wealth-table').getAttribute('data-wealth-kind'), 'S7: çevrimdışı reload Miras tablosu');
+              await headerEndButtons(page, 'S7-offline');
+              await context.setOffline(false);
+            } finally {
+              await context.close();
+            }
+          });
+
+          await browser.close();
+
+          const total = passed + failures.length;
+          const result = {
+            passed,
+            total,
+            suitesPassed,
+            suitesTotal: suiteSummaries.length,
+            runtimeErrors: runtimeErrors.length,
+            failures,
+            suiteSummaries
+          };
+          fs.writeFileSync('/tmp/e2e-result.json', JSON.stringify(result, null, 2));
+          const summary = `E2E_RESULT ${passed}/${total} kontrol, ${suitesPassed}/${suiteSummaries.length} paket, konsol/sayfa/HTTP hatası ${runtimeErrors.length}`;
+          console.log(summary);
+          const ok = failures.length === 0 && runtimeErrors.length === 0 && suitesPassed === suiteSummaries.length;
+          if (ok) {
+            console.log(`::notice title=E2E::${summary} | ${suiteSummaries.map(s => s.replace(' kontrol', '')).join(' | ')}`);
+          } else {
+            const detail = [...failures.slice(0, 6), ...runtimeErrors.slice(0, 4)].join(' ;; ').replace(/[\r\n]+/g, ' ').replace(/%/g, '%25');
+            console.log(`::error title=E2E::${summary} | ${detail}`);
+          }
+          process.exit(ok ? 0 : 1);
+          TONTIK_E2E
+          cp publish/wwwroot/index.html publish/wwwroot/404.html
+          node --check publish/wwwroot/sw.js
+          mkdir -p /tmp/e2e
+          cd /tmp/e2e
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright-core@latest >/dev/null
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          echo "Chrome: $CHROME_BIN ($($CHROME_BIN --version))"
+          python3 /tmp/serve.py "$GITHUB_WORKSPACE/publish/wwwroot" 4173 >/tmp/tontik-serve.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/tontikopoly/ >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          cd /tmp/e2e
+          node /tmp/e2e/e2e.mjs
+          if [ -s /tmp/tontik-http-errors.log ]; then
+            echo "::error title=Statik Sunucu::4xx/5xx istekleri: $(tr '\n' ' ' < /tmp/tontik-http-errors.log | head -c 400)"
+            exit 1
+          fi
+          echo "::notice title=Statik Sunucu::/tontikopoly/ 4xx/5xx kaydi 0"

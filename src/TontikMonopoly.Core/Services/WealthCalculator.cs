@@ -43,29 +43,49 @@ public static class WealthCalculator
     }
 
     /// <summary>
-    /// Canlı Servet Tablosu: her oyuncu için nakit + mülklerin şablondaki tapu fiyatı (Price).
-    /// Azalan toplam; eşitlikte nakit fazla olan, tam eşitlikte oturma sırası korunur.
+    /// Canlı Servet Tablosu: Miras'ta (servet hedefi olan mod) hedef kontrolü ve kazanan seçimiyle
+    /// birebir aynı <see cref="Calculate"/> net serveti; Klasik ve Yıldırım'da nakit + tam tapu fiyatı (Price).
+    /// Azalan toplam; eşitlikte nakit fazla olan, tam eşitlikte oturma sırası (PlayerId) korunur.
     /// </summary>
     public static IReadOnlyList<BoardWealthEntry> CalculateBoardStanding(
         IEnumerable<Player> players,
-        IReadOnlyList<Property> properties)
+        IReadOnlyList<Property> properties,
+        ModeRuleSet rules)
     {
         return players
-            .Select(player =>
-            {
-                var owned = properties
-                    .Where(p => p.OwnerId == player.Id && p.Type != PropertyType.OzelKare)
-                    .ToList();
-                return new BoardWealthEntry(
-                    player.Id,
-                    player.Name,
-                    player.Balance,
-                    owned.Sum(p => p.Price),
-                    owned.Count);
-            })
+            .Select(player => rules.HasWealthTarget
+                ? FromNetWealth(Calculate(player, properties, rules))
+                : FromDeedPrice(player, properties))
             .OrderByDescending(row => row.Total)
             .ThenByDescending(row => row.Balance)
+            .ThenBy(row => row.PlayerId)
             .ToList();
+    }
+
+    private static BoardWealthEntry FromNetWealth(WealthBreakdown wealth) =>
+        new(
+            wealth.PlayerId,
+            wealth.PlayerName,
+            wealth.Balance,
+            wealth.PropertyValue,
+            wealth.OwnedPropertyCount,
+            wealth.StructureValue,
+            wealth.MortgageCost,
+            UsesNetWealth: true,
+            wealth.PropertyValuePercent,
+            wealth.StructureValuePercent);
+
+    private static BoardWealthEntry FromDeedPrice(Player player, IReadOnlyList<Property> properties)
+    {
+        var owned = properties
+            .Where(p => p.OwnerId == player.Id && p.Type != PropertyType.OzelKare)
+            .ToList();
+        return new BoardWealthEntry(
+            player.Id,
+            player.Name,
+            player.Balance,
+            owned.Sum(p => p.Price),
+            owned.Count);
     }
 
     private static string PropertyLabel(Property property)
