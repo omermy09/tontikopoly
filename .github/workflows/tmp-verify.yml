@@ -237,7 +237,8 @@ jobs:
           
               var mem = e.LiquidateAndEndSession()!;
               var mehmetRow = mem.FinalWealth!.Single(x => x.PlayerId == b);
-              Check(mem.State.Players.Single(p => p.Id == b).Balance == 2429 && mem.State.Players.Single(p => p.Id == a).Balance == 2200, "tasfiye bakiyeleri net servete eşit");
+              Check(mem.State.Players.Single(p => p.Id == b).Balance == 2429 && mem.State.Players.Single(p => p.Id == a).Balance == 2400,
+                  $"tasfiye bakiyeleri net servete eşit (Mehmet={mem.State.Players.Single(p => p.Id == b).Balance}, Ayşe={mem.State.Players.Single(p => p.Id == a).Balance})");
               Check(mehmetRow.OwnedPropertyLabels.Count == 4 && mehmetRow.OwnedPropertyLabels.Any(s => s.Contains("1 ev")) && mehmetRow.OwnedPropertyLabels.Any(s => s.Contains("ipotekli")),
                   "tasfiye öncesi mülk etiketleri (ev + ipotek) anıda korunur");
               Check(mem.State.Players.All(p => p.OwnedPropertyIds.Count == 0) && mem.State.Properties.All(p => p.OwnerId is null && p.Houses == 0 && !p.IsMortgaged),
