@@ -5,6 +5,10 @@
 **Son güncelleme:** 2026-12-06
 **Aşama:** **1–7 bitti + Oyun Modları (Yıldırım / Miras) + masaüstü yerleşim ve CSS önbellek düzeltmesi.** Kurulumda **Klasik · Yıldırım · Miras** seçilebiliyor; her iki yeni modda da tur sayacı bankacının (ilk oyuncunun) Başlangıç geçişiyle ilerliyor ve geri alınabiliyor. Doğrulama: `dotnet build -c Release -warnaserror` **0 hata/0 uyarı**, geçici konsol motor testi **50/50**, headless Chrome uçtan uca **36/36** + 11 genişlikte (320–1920 px) yerleşim/stil denetimi **189/189**. Ayrıntılar aşağıda.
 
+### README eklendi (2026-12-06)
+
+- Kullanıcı isteğiyle köke iki dilli **`README.md`** eklendi: önce **Türkçe**, altta **English**. Sade dille ürün tanımı, canlı bağlantı, hızlı başlangıç, Klasik/Yıldırım/Miras tablosu (tur sayacı, net servet formülü, %75/%50 ve %80/%125 oranları, eşitlik akışı), Monopoly kuralları (satın alma/açık artırma yok, kira, eşit inşa, ipotek +%10 işlem ücreti, Kamu Fonu satışı, Kodes ve 2 çıkış kartı, Nasip 6–8/11 ve Kamu Fonu 5, vergiler, Ücretsiz Otopark, manuel iflas), sekmeler/özellikler, IndexedDB + JSON yedekleme ve gizlilik notları ile kısa teknik/çalıştırma bilgisi yer alır. Her iki dilde de zorunlu terminoloji korundu (yasaklı terim taraması temiz). Yalnızca dokümantasyon değişti; kaynak koda dokunulmadı.
+
 ### Masaüstü taşma + eski CSS önbelleği düzeltmesi (2026-12-06)
 
 Canlı sitede tam ekranda oyuncu kartı butonlarının (`Başlangıçtan Geçti`, `+10…+500`, `Çıkış Kartı Ver`) kartın sağından taşması ve kurulumdaki mod butonlarının ham görünmesi iki ayrı kök nedenden çıktı:
