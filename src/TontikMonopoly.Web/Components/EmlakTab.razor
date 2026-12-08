@@ -148,7 +148,7 @@
 
             @if (property.Type == PropertyType.OzelKare)
             {
-                <p class="empty-state">Özel kare; sahiplik veya yapı işlemi yok.</p>
+                <p class="empty-state">@SpecialSquareNote(property)</p>
             }
             else
             {
@@ -456,7 +456,20 @@
     private static string SquareLabel(Property property) => $"{property.Id + 1}. kare";
 
     private static string PriceLabel(Property property) =>
-        property.Type == PropertyType.OzelKare ? "Özel kare" : $"{property.Price} TL";
+        property.Type != PropertyType.OzelKare ? $"{property.Price} TL"
+        : GameData.IsFeeSquare(property.Id) ? $"Özel kare · {property.BaseRent} TL"
+        : "Özel kare";
+
+    private string SpecialSquareNote(Property property)
+    {
+        if (GameData.IsFeeSquare(property.Id))
+            return $"Bu kareye gelen oyuncu Kamu Fonu'na {property.BaseRent:N0} TL öder. Sahiplik veya yapı işlemi yok.";
+        if (property.Id == GameData.StartPosition)
+            return $"Başlangıçtan geçen oyuncu +{Engine.PassStartBonus:N0} TL alır. Sahiplik veya yapı işlemi yok.";
+        if (property.Id == GameData.KodesPosition)
+            return $"Ziyaret veya Kodes. Kodes çıkış bedeli {Engine.KodesFine:N0} TL; çıkış işlemleri Oyuncular sekmesindedir.";
+        return "Özel kare; sahiplik veya yapı işlemi yok.";
+    }
 
     private static string HouseLabel(Property property) =>
         property.IsKonak ? "Konak" : $"{property.Houses} ev";
@@ -469,18 +482,7 @@
         _ => "Özel Kare"
     };
 
-    private static string ColorName(PropertyColor color) => color switch
-    {
-        PropertyColor.Kahverengi => "Kahverengi",
-        PropertyColor.AcikMavi => "Açık Mavi",
-        PropertyColor.Pembe => "Pembe",
-        PropertyColor.Turuncu => "Turuncu",
-        PropertyColor.Kirmizi => "Kırmızı",
-        PropertyColor.Sari => "Sarı",
-        PropertyColor.Yesil => "Yeşil",
-        PropertyColor.Lacivert => "Lacivert",
-        _ => color.ToString()
-    };
+    private static string ColorName(PropertyColor color) => ColorNames.Of(color);
 
     public void Dispose() => Session.Changed -= OnSessionChanged;
 }

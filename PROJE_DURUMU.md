@@ -3,7 +3,36 @@
 > Bu dosya oturumlar arası devamlılık içindir. Her yeni oturumun **ilk işi** bu dosyayı okumaktır. Her önemli işlemden sonra güncellenir.
 
 **Son güncelleme:** 2026-12-06
-**Aşama:** **1–7 bitti + Oyun Modları (Yıldırım / Miras) + masaüstü yerleşim ve CSS önbellek düzeltmesi.** Kurulumda **Klasik · Yıldırım · Miras** seçilebiliyor; her iki yeni modda da tur sayacı bankacının (ilk oyuncunun) Başlangıç geçişiyle ilerliyor ve geri alınabiliyor. Doğrulama: `dotnet build -c Release -warnaserror` **0 hata/0 uyarı**, geçici konsol motor testi **50/50**, headless Chrome uçtan uca **36/36** + 11 genişlikte (320–1920 px) yerleşim/stil denetimi **189/189**. Ayrıntılar aşağıda.
+**Aşama:** **1–7 bitti + Oyun Modları (Yıldırım / Miras) + masaüstü yerleşim/CSS önbelleği + iki dilli README + özelleştirilebilir tahta şablonları.** Kurulumda **Klasik · Yıldırım · Miras** seçilebiliyor; **Tahta Şablonu → Tahtayı Özelleştir** ile 40 karenin adı/fiyatı/kirası, 16+16 kartın metni/tutarı ve temel tutarlar değiştirilebiliyor, cihazda saklanıyor ve JSON ile paylaşılabiliyor. En son doğrulama sonuçları en üstteki şablon bölümündedir.
+
+### Özelleştirilebilir tahta şablonları (2026-12-06)
+
+Kullanıcı isteği: *"tüm bu yerleri özelleştirilebilir yap herkes kendine özel tontikopoly yapsın"* (ve README'de "Kütahya temalı" yerine **"özelleştirilmiş / customized"** denmesi; README düzeltmesi PR #4 / `58d82c7` ile canlıya alındı, Pages koşusu `48032897811` başarılı). Yeni proje/klasör/paket eklenmedi; mevcut `Core/Models`, `Core/Services`, `Web/Components`, `Web/Services` genişletildi.
+
+- **Model ve sınırlar (`GameData` tek varsayılan kaynak olmaya devam eder):**
+  - `Models/GameSettings.cs`: `StartMoney`, `PassStartBonus`, `KodesFine` (varsayılanlar `GameData`'dan; `Normalize()` sınırlara kırpar).
+  - `Models/GameTemplate.cs`: `Type = "TontikopolySablon"`, `Name`, `Settings`, `Properties (40)`, `NasipCards (16)`, `KamuFonuCards (16)`.
+  - `GameData` şablon sabitleri: ad uzunlukları (tahta 40, kare 48, kart başlığı 80, kart metni 400); başlangıç 100–100.000 TL; geçiş ve Kodes çıkış bedeli 0–10.000 TL; tapu/kira/kart tutarları 0–1.000.000 TL; hizmet zar çarpanı 1–100; `IsFeeSquare(id)` (4 Tellidede bağışı, 38 Lüks Vergisi). `MirasMaxTargetWealth` özel başlangıç paralarını kapsaması için 100.000 → **500.000 TL** (yukarı uyumlu); alt sınır `GameEngine.MirasMinTargetWealth = max(1600, StartMoney + 100)`.
+- **Tek doğrulama kapısı — `Core/Services/TemplateRules.cs` (`Core`'un UI/JS bağımlılığı yok):**
+  - `CreateDefault`, `Clone`, `Normalize`, `FromState`, `IsCustomized`, `PropertyDiffersFromDefault`, `CardDiffersFromDefault`, `ResetProperty`, `ResetCard`, `TryParseImport`, `NormalizeHex`, `FileSlug`.
+  - `Normalize`: eksik/boş adları varsayılanla doldurur, tutarları kırpar, geçersiz rengi varsayılana çevirir ve **yapısal kimlikleri (`Id`, `Type`, `Color`, `ActionType`, `TargetPosition`) her zaman `GameData`'dan alır**; renk grubu üyelikleri, eşit inşa ve kart eylemleri bozulamaz. `FromState` sahiplik/yapı/ipotek taşımayan temiz kopya çıkarır.
+  - `GoToStart` kartları (`MoneyAmount == 200` bırakılmışsa) kayıtta/içe aktarmada `PassStartBonus` ile otomatik eşitlenir; kart editöründe ayrıca "Geçiş bonusuyla eşitle" kısayolu vardır.
+  - `TryParseImport`: `JsonDocument` ile kökü ayırt eder — **`TontikopolySablon`**, **`TontikArchive` / `SessionMemory` (`state`)** veya **ham `GameState`** kabul edilir; arkadaşın oturum yedeğinden de yalnızca tahta çıkarılır. Geçersiz/tahtasız JSON anlaşılır Türkçe hatayla reddedilir.
+- **Motor (`GameEngine`) ve durum (`GameState.Version = "3.2"`):**
+  - `GameState` artık `BoardName`, `Settings`, `NasipCardSet?`, `KamuFonuCardSet?` taşır; eski `state-v3` / v3.1 JSON'larında bu alanlar yoksa `LoadState` varsayılanlarla onarır, mevcut deste sırasını koruyup metin/tutarları ana setle eşitler (`SyncDeckWithSet`), bozuk kare kimliklerini `GameData` sırasına oturturken sahiplik/yapı/ipoteği korur.
+  - `StartMoney`, `PassStartBonus`, `KodesFine`, `MirasMinTargetWealth`, `GetCardSet(type)`, `CaptureTemplate()`, `ApplyTemplate()`, `ResetTemplateToDefault()`, `IsTemplateCustomized` eklendi. `AddPlayer`, `StartSession`, `ResetRuntimeState`, `PassStart`, `PayKodesFine`, `DrawCard` (deste yenileme), `CreateNewState` artık aktif şablonu kullanır; kira ve servet zaten `State.Properties` örneklerinin kendi alanlarından hesaplanıyordu.
+  - `ApplyTemplate` **oturum sürerken reddedilir** (oyun ortasında tapu/kira değişmez); kurulumda oyuncuları koruyup bakiyeleri yeni başlangıç parasına eşitler, Miras hedefini alt sınıra çeker, undo yığınını temizler ve `GameActionType.TemplateChanged` günlüğü yazar. `PrepareNewSession` aktif tahta şablonunu koruyarak yalnızca oyun içi durumu sıfırlar.
+- **Kalıcılık ve paylaşım (`Web/Services/GameSession.cs`):**
+  - IndexedDB **`template-v1`** anahtarı cihazın kayıtlı şablonunu tutar (`SavedTemplate`). Açılışta süren oturum varsa kendi `state-v3` kopyasına dokunulmaz; kurulum ekranındaysa kayıtlı özel şablon korunur/uygulanır.
+  - `ApplyTemplateAsync` hem oturuma uygular hem `template-v1`'e yazar (yazma hatası `StorageError` şeridinde görünür). `ExportTemplateAsync` `tontikopoly-sablon-<slug>-yyyyMMdd.json` indirir (`DownloadAsync` üzerinden yedek takibi de çalışır). Oturum/anı JSON'ları `GameState` içinde tahtayı zaten taşır.
+- **Arayüz:**
+  - `SetupScreen`: **Tahta Şablonu** paneli (tahta adı, `Özelleştirilmiş / Varsayılan` rozeti, başlangıç · geçiş · Kodes özeti, **Tahtayı Özelleştir**, **Şablon Yükle**, **Şablonu İndir**, özel ise **Varsayılana Dön**). Miras hazır hedefleri özel başlangıç parasının altındakileri süzer (hiç kalmazsa `2 × başlangıç` önerilir) ve `min` `Engine.MirasMinTargetWealth`'e bağlandı; tur ipucu geçiş bonusunu şablondan yazar.
+  - `Components/TemplateEditor.razor`: taslak üzerinde çalışan düzenleyici (**Kaydet ve Uygula** / kirli kapanışta onaylı **Vazgeç**). Sekmeler: **Kareler (40)** (tahta sırası, satır içi hızlı ad girişi, tür çipleri, arama ad/numara, *Yalnızca değiştirilenler*, `Özel` rozeti, satır içi açılır detay ve tek kare sıfırlama), **Nasip (16)**, **Kamu Fonu (16)** (başlık + açılır metin/tutar + tek kart sıfırlama), **Genel & Paylaş** (tahta adı + 3 temel tutar, şablon/yedek yükle, taslağı JSON indir, tümünü varsayılana döndür). Alt bilgi değişen kare/kart/genel sayısını gösterir.
+  - `Components/TemplatePropertyFields.razor`: türe göre alanlar (Arsa: fiyat, ev/konak maliyeti, boş/tam set/1–4 ev/konak kirası; Uğrak: fiyat + 1–4 kira; Hizmet: fiyat + 2 çarpan; bağış/vergi karesi: tutar; tüm kareler: ad + renk seçici/hex), canlı ipotek / kaldırma / Kamu Fonu satış özeti ve kural notu.
+  - `Components/TemplateCardFields.razor`: başlık, masada okunan metin, eyleme göre tutar alanları (para / oyuncu başı / ev+konak), canlı kural açıklaması, hedef kareli kartlarda güncel hedef adı ipucu.
+  - Diğer uyumlar: `PlayersTab` geçiş etiketi `Engine.PassStartBonus`; `GameScreen` marka alt yazısı özel tahta adı + null-güvenli içe aktarma; `EmlakTab` özel kare modalında bağış/vergi tutarı, geçiş bonusu ve Kodes bedeli + `PriceLabel` bağış/vergi tutarı; renk adları `Web/Services/ColorNames.cs`'de ortaklaştı; `LogList` `"Şablon"` etiketi; `GecmisTab` anı rozetlerinde özel tahta adı; `app.css` `.template-summary` ve `.tpl-*` stilleri (≤700 px'de tam ekran `100dvh` editör, yatay taşmasız grid'ler).
+- **Belgeler:** `README.md` TR + EN bölümlerine *Kendi Tontikopoly'nizi yapın / Build your own Tontikopoly*, düzenleyici özellik maddesi, Miras 500.000 TL üst sınırı ve "kurallar varsayılan şablon değerleridir" notu eklendi; `CLAUDE.md` §3/§4/§7 şablon mimarisi ve korunan yapısal üyeliklerle güncellendi. `src/` ve `README.md` yasak terim taraması temiz (`CLAUDE.md` içindeki yalnızca mevcut yasak listesi tablosu eşleşir).
+- **Doğrulama:** _(geçici GitHub Actions koşusu sonrası doldurulacak)._
 
 ### README eklendi (2026-12-06)
 
@@ -170,6 +199,8 @@ Sekmeler: **Oyuncular · Emlak · Kartlar · Günlük · Geçmiş**
 - JSON dışa/içe aktarma: **kalacak** (fotoğraflar dahil, doğrulama + onay ile).
 
 ## 4. Değişmeyen Oyun Kuralları
+
+> **2026-12-06 notu:** Aşağıdaki tutarlar **varsayılan şablon** değerleridir. Kurulumdaki *Tahtayı Özelleştir* ile kare adları, fiyat/kiralar, bağış-vergi tutarları, kart metin/tutarları ve başlangıç/geçiş/Kodes bedelleri değiştirilebilir. **Değişmeyen yapı:** 40 kare dizilimi ve özel kare konumları, renk grubu üyelikleri, kart sayısı (16+16) ve eylem türleri, ipotek %50 / kaldırma +%10 işlem ücreti, 4 ev + 1 konak ve eşit inşa/satış, Kamu Fonu satış oranı (%75; Miras %80), ev/konak satış iadesi %50, açık artırma olmaması ve Ücretsiz Otopark'ta ödeme olmaması.
 
 - 2–6 oyuncu, başlangıç 1500 TL, geçiş +200 TL; tahta 40 kare.
 - Başlangıç = 0, Kodes = 10, Kodese Gir = 30, Ücretsiz Otopark = 20.
@@ -389,6 +420,8 @@ Kullanıcı isteği: "verim hiç silinmesin; 14 gün / 3 gün sayıları niye va
 - [x] **Tam set kirası ipotekli üye varken de iki kattır** (resmî kural, 2026-12-01). İpotekli mülkün kendisi kira getirmez; inşa hakkı ipoteksizlik şartına bağlı kalır.
 - [x] **Kodes çıkış kartı adet olarak tutulur** (2026-12-01): oyunda toplam 2 kart vardır, fazlası dağıtılmaz; kart yalnızca Kodes'teyken kullanılır.
 - [x] **Kart uygulaması geri alınınca çekilen kart panele döner**; açık kart varken yeni kart çekilemez (2026-12-01).
+- [x] **Tahta şablonları herkesçe özelleştirilebilir** (2026-12-06): kare adları/renk etiketleri/fiyat/kiralar, bağış-vergi tutarları, 16+16 kart metni/tutarı, tahta adı ve başlangıç/geçiş/Kodes tutarları değişir; kare dizilimi, renk grubu üyelikleri ve kart eylem türleri `GameData`'dan korunur.
+- [x] **Şablon yalıtımı:** Oturum sürerken şablon kilitlidir; her `GameState`/anı kendi tahta kopyasını taşır, cihaz şablonu `template-v1`'de sonraki oturumlar için saklanır. Şablon JSON'u tek başına paylaşılabilir; oturum yedeğinden de tahta çıkarılabilir. README'de tahta "Kütahya temalı" değil **"özelleştirilmiş / customized"** diye anılır.
 
 ## 10. Açık Sorular
 

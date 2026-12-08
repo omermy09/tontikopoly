@@ -15,16 +15,29 @@ Tahta, piyonlar ve zar masada kalır; para, tapu, kira, kart ve oyun özeti Tont
 
 - **Kurulum ve üyelik yok:** Bağlantıyı telefon, tablet veya bilgisayar tarayıcısında açıp oynamaya başlarsınız. Masada tek bir cihaz yeterlidir.
 - **Tahtayı değil hesabı tutar:** Uygulama zar atmaz, piyon hareket ettirmez ve Klasik modda sıra takip etmez. Bankacı işlemi birkaç dokunuşla kaydeder.
-- **Özelleştirilmiş 40 kare:** Renk dağılımı ve kural yapısı klasik Monopoly düzenini korur; kareler özel isimlerle hazırlanmıştır.
+- **Özelleştirilebilir 40 kare:** Renk dağılımı ve kural yapısı klasik Monopoly düzenini korur. Hazır tahtayla oynayabilir veya bütün kareleri, kiraları ve kartları düzenleyip **kendi Tontikopoly'nizi** oluşturabilirsiniz.
 - **Cihazda saklanır, sunucu yoktur:** Bakiyeler, tapular, fotoğraflar ve anılar yalnızca kullandığınız tarayıcıda tutulur; hiçbir fotoğraf veya veri bir sunucuya gönderilmez.
 
 ### Hızlı başlangıç
 
 1. [Canlı uygulamayı](https://omermy09.github.io/tontikopoly/) açın.
-2. **Oyun modunu** seçin (Klasik · Yıldırım · Miras) ve **2–6 oyuncu** ekleyin. İsterseniz her oyuncu için kamerayla fotoğraf çekin veya galeriden seçin (fotoğraf eklemezseniz ismin baş harfi kullanılır).
-3. **Oturumu Başlat**'a dokunun. Yıldırım ve Miras'ta **ilk sıradaki oyuncu bankacıdır** ve tur sayacını ilerletir.
-4. Oyun boyunca beş sekmeyi kullanın: **Oyuncular · Emlak · Kartlar · Günlük · Geçmiş**.
-5. Oyun bitince **Oturumu Bitir** deyin: özet Geçmiş'e kaydedilir ve o günün **anı dosyası (JSON)** cihazınıza indirilir.
+2. **Oyun modunu** seçin (Klasik · Yıldırım · Miras). Kendi tahtanızı kurmak isterseniz **Tahtayı Özelleştir**'e dokunun.
+3. **2–6 oyuncu** ekleyin. İsterseniz her oyuncu için kamerayla fotoğraf çekin veya galeriden seçin (fotoğraf eklemezseniz ismin baş harfi kullanılır).
+4. **Oturumu Başlat**'a dokunun. Yıldırım ve Miras'ta **ilk sıradaki oyuncu bankacıdır** ve tur sayacını ilerletir.
+5. Oyun boyunca beş sekmeyi kullanın: **Oyuncular · Emlak · Kartlar · Günlük · Geçmiş**.
+6. Oyun bitince **Oturumu Bitir** deyin: özet Geçmiş'e kaydedilir ve o günün **anı dosyası (JSON)** cihazınıza indirilir.
+
+### Kendi Tontikopoly'nizi yapın
+
+Kurulum ekranındaki **Tahta Şablonu** bölümünden **Tahtayı Özelleştir**'i açın:
+
+- **Adlar:** 40 karenin tamamının adını listeden doğrudan değiştirin (mahalle, şehir, okul, aile veya arkadaş grubunuzun mekânları).
+- **Fiyat ve kiralar:** Her satırdaki **Detay** düğmesiyle arsa fiyatı, ev/konak maliyeti, boş arsa / tam set / 1–4 ev / konak kiralarını; Uğrak Noktası fiyat ve 1–4 kiralarını; Kamu Hizmeti fiyat ve zar çarpanlarını; bağış/vergi karesi tutarlarını ve kare renk etiketini düzenleyin.
+- **Kartlar:** **16 Nasip + 16 Kamu Fonu** kartının başlığını, masada okunan metnini ve para / ev-konak tutarlarını değiştirin.
+- **Genel ayarlar:** Tahta adını, **başlangıç parasını** (100–100.000 TL), **Başlangıç geçiş bonusunu** (0–10.000 TL) ve **Kodes çıkış bedelini** (0–10.000 TL) belirleyin. *Başlangıca İlerle* kartları tutarı 200 TL'de bırakılmışsa geçiş bonusuyla otomatik eşitlenir; Miras hedefi her zaman en az başlangıç parası + 100 TL olur.
+- **Korunan yapı:** 40 kare dizilimi, renk grubu üyelikleri, kart eylem türleri, eşit inşa (4 ev + 1 konak), ipotek %50 / kaldırma +%10 hizmet ücreti ve Kamu Fonu satış oranları sabittir; böylece kendi tahtanızda bütün kurallar tutarlı çalışır.
+- **Kayıt ve geri dönüş:** **Kaydet ve Uygula** şablonu bu cihaza kaydeder; yeni oturumlarda da açılır. Tek bir kareyi/kartı veya tümünü **Varsayılana Dön** ile sıfırlayabilirsiniz. Oyun ortasında kira ve tapular değişmesin diye başlamış oturumda şablon kilitlidir; devam eden oyunlar ve Geçmiş'teki anılar kendi tahta kopyalarını korur.
+- **Paylaşım:** **Şablonu İndir** yalnızca tahtayı içeren bir JSON üretir (oyuncu bakiyesi içermez). **Şablon Yükle** bu dosyayı — hatta bir arkadaşınızın oturum JSON yedeğini — okuyup tahtasını alır.
 
 ### Oyun modları
 
@@ -32,7 +45,7 @@ Tahta, piyonlar ve zar masada kalır; para, tapu, kira, kart ve oyun özeti Tont
 |---|---|---|---|
 | **Klasik** | Süre veya hedef baskısı olmadan standart oyun | Hedefsiz | Bankacı **Oturumu Bitir** ile kazananı seçtiğinde |
 | **Yıldırım** | Kısa ve tempolu oyun; herkes eşit sayıda oynar | **15 tur** (hazır: 10 / 15 / 20, serbest: 2–99) | Son turun ardından tüm varlıklar sayılır; **en yüksek net servet** kazanır |
-| **Miras** | Hedef servete ilk ulaşan değil, tur sonunda önde olan kazanır | **3.000 TL** net servet (hazır: 2.500 / 3.000 / 4.000, serbest: 1.600–100.000) | Hedef aşıldığı turun sonunda, hedefi geçenler arasında **en yüksek net servet** kazanır |
+| **Miras** | Hedef servete ilk ulaşan değil, tur sonunda önde olan kazanır | **3.000 TL** net servet (hazır: 2.500 / 3.000 / 4.000, serbest: başlangıç + 100 TL'den 500.000 TL'ye kadar) | Hedef aşıldığı turun sonunda, hedefi geçenler arasında **en yüksek net servet** kazanır |
 
 **Tur sayacı nasıl işler? (Yıldırım ve Miras)**
 - İlk sıradaki bankacı oyuncu Başlangıçtan geçtiğinde kendi kartındaki **“Başlangıç Geçişi +200 TL · Turu İlerlet”** (son turda **“· Turu Bitir”**) düğmesine basar. +200 TL eklenir ve tur bir artar.
@@ -47,6 +60,8 @@ Tahta, piyonlar ve zar masada kalır; para, tapu, kira, kart ve oyun özeti Tont
 - **Eşitlik:** Tepede eşitlik varsa **“1 Tur Daha Devam”** (uzatmada her tur sonunda tek lider kazanır) veya **“Beraberlikle Bitir”** seçilebilir. Bitiş ekranında ve Geçmiş'te herkesin servet dökümü açık bir tabloyla gösterilir.
 
 ### Monopoly kuralları (kısa ve sade)
+
+Aşağıdaki ad ve tutarlar **varsayılan şablonun** değerleridir; şablonu özelleştirdiyseniz Emlak ve Kartlar ekranlarında kendi değerleriniz görünür.
 
 - **Başlangıç:** 2–6 oyuncu, kişi başı **1.500 TL** başlangıç parası. Başlangıçtan her geçiş **+200 TL**.
 - **Mülk satın alma:** Sahipsiz bir mülke gelen oyuncu tapu bedelini ödeyerek satın alabilir. Almazsa mülk Kamu Fonu'nda sahipsiz kalır; **açık artırma yapılmaz**.
@@ -67,6 +82,7 @@ Tahta, piyonlar ve zar masada kalır; para, tapu, kira, kart ve oyun özeti Tont
 
 ### Uygulamanın özellikleri
 
+- **Tahta düzenleyici:** Arama, kare türü filtreleri ve “Yalnızca değiştirilenler” görünümü; satır içi hızlı ad düzenleme; ipotek / ipotek kaldırma / Kamu Fonu satış tutarlarının canlı özeti; taslak olarak JSON indirme ve kaydetmeden vazgeçme.
 - **Oyuncular sekmesi:** Fotoğraf veya baş harf avatarı, isim düzenleme, hızlı tutarlar (`+10`…`+500`), açıklamalı serbest ekleme/ödeme, oyuncular arası transfer, Kodes ve çıkış kartı düğmeleri, iflas işareti ve modlu oyunlarda **canlı net servet**.
 - **Emlak sekmesi:** Renk gruplarına ayrılmış 40 kare, mülk detay penceresi, sahiplik atama (isteğe bağlı bedel düşümü), ev/konak kurma–satma, ipotek işlemleri ve Kamu Fonu'na satış. **Kira hesaplayıcı** normal kirayı, Nasip 1,5 katı ve Nasip 10 katını hesaplar; **Hesapla → Öde** ile tutar sahibe aktarılır.
 - **Kartlar sekmesi:** Kalan kart sayacı, açık kart önizlemesi ve kime uygulanacağı seçimi. Uygulanmamış bir kart açıkken yeni kart çekilemez; bir kart uygulaması geri alınırsa kart panele geri döner.
@@ -95,18 +111,31 @@ Tahta, piyonlar ve zar masada kalır; para, tapu, kira, kart ve oyun özeti Tont
 
 - **A companion for your physical Monopoly board:** The board, tokens, and dice stay on the table; Tontikopoly keeps track of balances, title deeds, rent, cards, and session summaries.
 - **No install or sign-up:** Open the [live app](https://omermy09.github.io/tontikopoly/) in a phone, tablet, or computer browser. One shared device is enough for the whole table.
-- **Customized 40-space board:** The color layout and rules follow classic Monopoly, with custom names for the spaces.
+- **Customizable 40-space board:** The color layout and rules follow classic Monopoly. Play the ready-made board or edit every space, rent, and card to build **your own Tontikopoly**.
 - **Private by design:** There is no backend server. Game state, photos, and memories stay in your browser's local storage.
 
 ### Quick start
 
 1. Open [omermy09.github.io/tontikopoly](https://omermy09.github.io/tontikopoly/).
-2. Pick a **game mode** (Klasik / Yıldırım / Miras) and add **2–6 players**. Optionally take a camera photo or pick one from the gallery; otherwise an initial avatar is used.
-3. Tap **Oturumu Başlat** (Start Session). In Yıldırım and Miras, the **first player is the banker** who advances the round counter.
-4. Use the five tabs during play: **Oyuncular** (Players) · **Emlak** (Properties) · **Kartlar** (Cards) · **Günlük** (Log) · **Geçmiş** (Memories).
-5. When the game ends, tap **Oturumu Bitir** (End Session): the summary is saved to Memories and a **memory JSON file** downloads to your device.
+2. Pick a **game mode** (Klasik / Yıldırım / Miras). To build your own board first, tap **Tahtayı Özelleştir** (Customize Board).
+3. Add **2–6 players**. Optionally take a camera photo or pick one from the gallery; otherwise an initial avatar is used.
+4. Tap **Oturumu Başlat** (Start Session). In Yıldırım and Miras, the **first player is the banker** who advances the round counter.
+5. Use the five tabs during play: **Oyuncular** (Players) · **Emlak** (Properties) · **Kartlar** (Cards) · **Günlük** (Log) · **Geçmiş** (Memories).
+6. When the game ends, tap **Oturumu Bitir** (End Session): the summary is saved to Memories and a **memory JSON file** downloads to your device.
 
 > **UI note:** The app interface is in Turkish; the button names above match what you see on screen.
+
+### Build your own Tontikopoly
+
+Open **Tahta Şablonu → Tahtayı Özelleştir** (Board Template → Customize) on the setup screen:
+
+- **Names:** Rename all 40 spaces right in the list—your own neighborhood, city, campus, or inside jokes.
+- **Prices & rents:** Expand any row to edit street price, house/konak cost, empty-lot / full-set / 1–4 house / konak rents, Uğrak Noktası price and 1–4 stop rents, Kamu Hizmeti price and dice multipliers, fee-space amounts, and color labels.
+- **Cards:** Edit the title, table-facing text, and money / per-building amounts of all **16 Nasip + 16 Kamu Fonu** cards.
+- **General settings:** Set the board name, **starting money** (100–100,000 TL), **Start pass bonus** (0–10,000 TL), and **Kodes exit fee** (0–10,000 TL). Go-to-Start cards left at 200 TL automatically follow the pass bonus; the Miras target minimum is always starting money + 100 TL.
+- **Protected structure:** The 40-space layout, color-group membership, card action types, even building (4 houses + 1 konak), 50% mortgage / +10% lift service fee, and Kamu Fonu sale percentages stay fixed so every custom board remains rule-consistent.
+- **Saving & reset:** **Kaydet ve Uygula** (Save & Apply) stores the template on this device for future sessions. Reset a single space/card or everything back to default. Templates lock once a session starts so mid-game deeds and rents never shift; active games and saved memories keep their own board snapshot.
+- **Sharing:** **Şablonu İndir** downloads a board-only JSON (no player balances). **Şablon Yükle** accepts that file—or even a friend's session JSON backup—and extracts its board.
 
 ### Game modes
 
@@ -114,7 +143,7 @@ Tahta, piyonlar ve zar masada kalır; para, tapu, kira, kart ve oyun özeti Tont
 |---|---|---|---|
 | **Klasik** (Classic) | Unhurried standard Monopoly | No limit | When the banker ends the session and picks a winner |
 | **Yıldırım** (Lightning) | Short, brisk game where everyone plays the same number of turns | **15 rounds** (presets: 10 / 15 / 20, custom: 2–99) | After the final round, all assets are valued and **highest net wealth** wins |
-| **Miras** (Inheritance) | Race toward a target net worth, checked at round end | **3,000 TL** net wealth (presets: 2,500 / 3,000 / 4,000, custom: 1,600–100,000) | At the end of a round, among players at or above target, **highest net wealth** wins |
+| **Miras** (Inheritance) | Race toward a target net worth, checked at round end | **3,000 TL** net wealth (presets: 2,500 / 3,000 / 4,000, custom: starting money + 100 TL up to 500,000 TL) | At the end of a round, among players at or above target, **highest net wealth** wins |
 
 **How the round counter works (Yıldırım & Miras)**
 - When the banker (first player) passes Start, they tap **“Başlangıç Geçişi +200 TL · Turu İlerlet”** (**“· Turu Bitir”** on the closing round) on their own card. It adds +200 TL and advances the round by one.
@@ -129,6 +158,8 @@ Tahta, piyonlar ve zar masada kalır; para, tapu, kira, kart ve oyun özeti Tont
 - **Ties:** Choose **“1 Tur Daha Devam”** (play one more round; in overtime, a single leader at any round end wins) or end in a shared win. A transparent breakdown table is shown at finish and kept in Memories.
 
 ### Monopoly rules (quick reference)
+
+Names and amounts below are the **default template** values; a customized board shows your own values in the Properties and Cards tabs.
 
 - **Setup & Start:** 2–6 players start with **1,500 TL** each. Passing Start pays **+200 TL**.
 - **Buying:** Land on an unowned property to buy it at its deed price. If you pass, it stays unowned in Kamu Fonu (Public Fund); **there are no auctions**.
@@ -149,6 +180,7 @@ Tahta, piyonlar ve zar masada kalır; para, tapu, kira, kart ve oyun özeti Tont
 
 ### App features
 
+- **Board editor:** Search, space-type filters, and a “changed only” view; quick inline renaming; live mortgage / lift / Kamu Fonu sale previews; draft JSON export and discard-without-saving.
 - **Players tab:** Photo or initial avatars, rename, quick amounts (`+10`…`+500`), custom add/pay with notes, player-to-player transfers, Kodes & exit-card controls, manual bankruptcy flag, and **live net wealth** (with target progress in Miras).
 - **Properties tab:** All 40 spaces grouped by color, a detail dialog for ownership (optionally deducting price), building, mortgages, and Kamu Fonu sales, plus a **rent calculator** (normal, Nasip 1.5×, Nasip 10×) with **Calculate → Pay**.
 - **Cards tab:** Remaining-deck counters, an inline preview panel, and target-player selection. Decks lock while a drawn card is unapplied; undoing a card application brings that card back to the panel.

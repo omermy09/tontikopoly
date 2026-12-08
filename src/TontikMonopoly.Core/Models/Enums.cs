@@ -76,7 +76,8 @@ public enum GameActionType
     Undo,
     PassStart,
     OvertimeStarted,
-    ModeFinished
+    ModeFinished,
+    TemplateChanged
 }
 
 public enum RentModifier

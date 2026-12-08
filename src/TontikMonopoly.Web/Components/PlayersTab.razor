@@ -198,14 +198,14 @@
     private string PassStartLabel(Player player)
     {
         if (!IsBanker(player))
-            return $"Başlangıçtan Geçti (+{GameData.PassStartBonus} TL)";
+            return $"Başlangıçtan Geçti (+{Engine.PassStartBonus} TL)";
 
         bool endsRound = Engine.IsFinalRound || State.IsOvertime ||
             (Engine.Rules.HasWealthTarget && Engine.GetStandings().Any(w => w.NetWealth >= State.TargetWealth));
 
         return endsRound
-            ? $"Başlangıç Geçişi +{GameData.PassStartBonus} TL · Turu Bitir"
-            : $"Başlangıç Geçişi +{GameData.PassStartBonus} TL · Turu İlerlet";
+            ? $"Başlangıç Geçişi +{Engine.PassStartBonus} TL · Turu Bitir"
+            : $"Başlangıç Geçişi +{Engine.PassStartBonus} TL · Turu İlerlet";
     }
 
     protected override void OnInitialized()

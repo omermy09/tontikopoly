@@ -67,6 +67,10 @@
                             <h3>@MemoryTitle(item)</h3>
                         </div>
                         <div class="memory-chips">
+                            @if (!string.IsNullOrWhiteSpace(item.State.BoardName) && item.State.BoardName != GameData.DefaultBoardName)
+                            {
+                                <span class="summary-chip">@item.State.BoardName</span>
+                            }
                             <span class="summary-chip">@GameModeLabels.Summary(item.State)</span>
                             <span class="summary-chip">@item.State.Players.Count oyuncu</span>
                             <span class="summary-chip">@item.State.GameLog.Count işlem</span>

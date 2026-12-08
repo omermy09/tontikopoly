@@ -1,0 +1,486 @@
+@inject GameSession Session
+@using TontikMonopoly.Core.Models
+
+<div class="overlay tpl-overlay" role="dialog" aria-modal="true" aria-label="Tahtayı Özelleştir">
+    <div class="modal tpl-modal">
+        <header class="tpl-head">
+            <div class="grow">
+                <p class="eyebrow">Kendi Tontikopoly'n</p>
+                <h2>Tahtayı Özelleştir</h2>
+                <p class="muted small">Adları listeden doğrudan yaz; fiyat, kira ve kart tutarları için satırdaki <b>Detay</b> düğmesini aç.</p>
+            </div>
+            <button class="btn ghost small-btn" type="button" @onclick="RequestCloseAsync">Kapat</button>
+        </header>
+
+        <div class="tpl-tabs" role="tablist" aria-label="Şablon bölümleri">
+            @foreach (var tab in Tabs)
+            {
+                var key = tab.Key;
+                <button class="tab-btn @(_tab == key ? "active" : "")" type="button" role="tab"
+                        aria-selected="@(_tab == key)" @onclick="() => _tab = key">
+                    @tab.Label
+                </button>
+            }
+        </div>
+
+        @if (_message is not null)
+        {
+            <p class="message @(_messageIsError ? "error" : "ok")">@_message</p>
+        }
+
+        <div class="tpl-body">
+            @if (_tab == "genel")
+            {
+                <div class="tpl-section">
+                    <div class="form-grid">
+                        <label class="field wide">
+                            <span>Tahta / şablon adı</span>
+                            <input class="text-input" maxlength="@GameData.MaxBoardNameLength" placeholder="@GameData.DefaultBoardName"
+                                   @bind="_draft.Name" />
+                        </label>
+                        <label class="field">
+                            <span>Başlangıç parası (TL)</span>
+                            <input class="text-input" type="number" min="@GameData.MinStartMoney" max="@GameData.MaxStartMoney"
+                                   step="50" @bind="_draft.Settings.StartMoney" />
+                        </label>
+                        <label class="field">
+                            <span>Başlangıç geçiş bonusu (TL)</span>
+                            <input class="text-input" type="number" min="@GameData.MinPassStartBonus" max="@GameData.MaxPassStartBonus"
+                                   step="10" @bind="_draft.Settings.PassStartBonus" />
+                        </label>
+                        <label class="field">
+                            <span>Kodes çıkış bedeli (TL)</span>
+                            <input class="text-input" type="number" min="@GameData.MinKodesFine" max="@GameData.MaxKodesFine"
+                                   step="10" @bind="_draft.Settings.KodesFine" />
+                        </label>
+                    </div>
+
+                    <p class="hint">
+                        Sınırlar: başlangıç @GameData.MinStartMoney.ToString("N0")–@GameData.MaxStartMoney.ToString("N0") TL,
+                        geçiş ve Kodes bedeli 0–@GameData.MaxPassStartBonus.ToString("N0") TL.
+                        Miras hedefi en az (başlangıç parası + 100 TL) olacak şekilde korunur.
+                        Boş bırakılan kare/kart adları kaydedilirken varsayılan adla doldurulur.
+                    </p>
+
+                    <div class="tpl-box">
+                        <h3>Paylaş veya yedekle</h3>
+                        <p class="muted small">
+                            Şablon JSON dosyası yalnızca tahtayı taşır (40 kare + 32 kart + temel tutarlar); oyuncu bakiyesi içermez.
+                            Arkadaşının oturum yedeğini (.json) de yükleyebilirsin — tahtası buraya taslak olarak çıkarılır.
+                        </p>
+                        <div class="inline-actions">
+                            <label class="btn ghost file-btn">
+                                Şablon / Yedek Yükle
+                                <InputFile accept=".json,application/json" OnChange="ImportIntoDraftAsync" />
+                            </label>
+                            <button class="btn ghost" type="button" @onclick="ExportDraftAsync">Taslağı JSON İndir</button>
+                        </div>
+                    </div>
+
+                    <div class="tpl-box">
+                        <h3>Sabit kurallar</h3>
+                        <p class="muted small">
+                            40 kare dizilimi, renk grubu üyelikleri, eşit inşa (4 ev + 1 konak), ipotek %50 / kaldırma +%10 hizmet ücreti,
+                            Kamu Fonu satış oranı ve kart eylem türleri korunur. Böylece özelleştirilmiş tahtada bütün kurallar tutarlı çalışır.
+                        </p>
+                        <div class="inline-actions">
+                            <button class="btn ghost danger" type="button" @onclick="ResetAllAsync">Tümünü Varsayılana Döndür</button>
+                        </div>
+                    </div>
+                </div>
+            }
+            else if (_tab == "kareler")
+            {
+                <div class="tpl-toolbar">
+                    <input class="text-input" type="search" placeholder="Kare ara: ad veya numara (ör. 11)"
+                           @bind="_search" @bind:event="oninput" aria-label="Kare ara" />
+                    <label class="tpl-check">
+                        <input type="checkbox" @bind="_onlyChanged" />
+                        <span>Yalnızca değiştirilenler</span>
+                    </label>
+                </div>
+
+                <div class="tpl-chips">
+                    @foreach (var filter in TypeFilters)
+                    {
+                        var value = filter.Key;
+                        <button class="btn small-btn @(_typeFilter == value ? "primary" : "ghost")" type="button"
+                                @onclick="() => _typeFilter = value">@filter.Label</button>
+                    }
+                </div>
+
+                <div class="tpl-list">
+                    @foreach (var property in FilteredProperties)
+                    {
+                        bool changed = TemplateRules.PropertyDiffersFromDefault(property);
+                        bool open = _openPropertyId == property.Id;
+                        <article class="tpl-item @(open ? "open" : "")" @key="property.Id">
+                            <div class="tpl-item-top">
+                                <span class="swatch" style="background:@property.ColorHex"></span>
+                                <span class="tpl-no">@(property.Id + 1).</span>
+                                <span class="tpl-kind">@TypeLabel(property)</span>
+                                @if (changed)
+                                {
+                                    <span class="badge carried-badge">Özel</span>
+                                }
+                                <span class="grow"></span>
+                                <button class="btn ghost small-btn" type="button" @onclick="() => ToggleProperty(property.Id)">
+                                    @(open ? "Kapat" : DetailButtonLabel(property))
+                                </button>
+                            </div>
+
+                            <input class="text-input tpl-inline-name" maxlength="@GameData.MaxSquareNameLength"
+                                   value="@property.Name" @onchange="e => RenameProperty(property, e.Value?.ToString())"
+                                   aria-label="@($"{property.Id + 1}. kare adı")" />
+
+                            @if (!open)
+                            {
+                                <div class="tpl-summary muted small">@Summary(property)</div>
+                            }
+                            else
+                            {
+                                <TemplatePropertyFields Property="property" Settings="_draft.Settings" IncludeName="false"
+                                                        OnReset="() => ResetProperty(property.Id)" />
+                            }
+                        </article>
+                    }
+
+                    @if (!FilteredProperties.Any())
+                    {
+                        <p class="empty-state">Filtreye uyan kare yok.</p>
+                    }
+                </div>
+            }
+            else
+            {
+                var deckType = _tab == "nasip" ? CardType.Nasip : CardType.KamuFonu;
+                var cards = deckType == CardType.Nasip ? _draft.NasipCards : _draft.KamuFonuCards;
+
+                <div class="tpl-toolbar">
+                    <input class="text-input" type="search" placeholder="@($"{GameEngine.DeckName(deckType)} kartı ara")"
+                           @bind="_search" @bind:event="oninput" aria-label="Kart ara" />
+                    <label class="tpl-check">
+                        <input type="checkbox" @bind="_onlyChanged" />
+                        <span>Yalnızca değiştirilenler</span>
+                    </label>
+                </div>
+
+                <p class="hint">Kart eylemi (para al/öde, kareye git, Kodes çıkış kartı vb.) sabittir; başlık, masada okunan metin ve tutarları özelleştirebilirsin.</p>
+
+                <div class="tpl-list">
+                    @foreach (var card in FilteredCards(cards))
+                    {
+                        string key = CardKey(card);
+                        bool changed = TemplateRules.CardDiffersFromDefault(card);
+                        bool open = _openCardKey == key;
+                        <article class="tpl-item @(open ? "open" : "") @(deckType == CardType.Nasip ? "nasip" : "kamu")" @key="key">
+                            <div class="tpl-item-top">
+                                <span class="tpl-no">#@card.Id</span>
+                                <span class="tpl-kind">@ShortAction(card.ActionType)</span>
+                                @if (changed)
+                                {
+                                    <span class="badge carried-badge">Özel</span>
+                                }
+                                <span class="grow"></span>
+                                <button class="btn ghost small-btn" type="button" @onclick="() => _openCardKey = open ? null : key">
+                                    @(open ? "Kapat" : "Metin / Tutar")
+                                </button>
+                            </div>
+
+                            <input class="text-input tpl-inline-name" maxlength="@GameData.MaxCardTitleLength"
+                                   value="@card.Title" @onchange="e => card.Title = e.Value?.ToString() ?? card.Title"
+                                   aria-label="@($"{GameEngine.DeckName(card.Type)} {card.Id} başlığı")" />
+
+                            @if (!open)
+                            {
+                                <div class="tpl-summary muted small">@card.Description</div>
+                            }
+                            else
+                            {
+                                <TemplateCardFields Card="card" Properties="_draft.Properties"
+                                                    PassStartBonus="_draft.Settings.PassStartBonus" IncludeTitle="false"
+                                                    OnReset="() => ResetCard(card)" />
+                            }
+                        </article>
+                    }
+
+                    @if (!FilteredCards(cards).Any())
+                    {
+                        <p class="empty-state">Filtreye uyan kart yok.</p>
+                    }
+                </div>
+            }
+        </div>
+
+        <footer class="tpl-foot">
+            <span class="muted small">@ChangeSummary</span>
+            <div class="inline-actions">
+                <button class="btn ghost" type="button" @onclick="RequestCloseAsync">Vazgeç</button>
+                <button class="btn primary" type="button" disabled="@_busy" @onclick="SaveAsync">
+                    @(_busy ? "Kaydediliyor…" : "Kaydet ve Uygula")
+                </button>
+            </div>
+        </footer>
+    </div>
+</div>
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<string> OnApplied { get; set; }
+
+    private GameTemplate _draft = TemplateRules.CreateDefault();
+    private string _initialJson = "";
+    private string _tab = "kareler";
+    private string _typeFilter = "all";
+    private string _search = "";
+    private bool _onlyChanged;
+    private int? _openPropertyId;
+    private string? _openCardKey;
+    private string? _message;
+    private bool _messageIsError;
+    private bool _busy;
+
+    private static readonly (string Key, string Label)[] Tabs =
+    {
+        ("kareler", "Kareler (40)"),
+        ("nasip", "Nasip (16)"),
+        ("kamu", "Kamu Fonu (16)"),
+        ("genel", "Genel & Paylaş")
+    };
+
+    private static readonly (string Key, string Label)[] TypeFilters =
+    {
+        ("all", "Tümü"),
+        ("Arsa", "Arsalar"),
+        ("UgrakNoktasi", "Uğrak Noktaları"),
+        ("KamuHizmetti", "Kamu Hizmetleri"),
+        ("OzelKare", "Özel Kareler")
+    };
+
+    protected override void OnInitialized()
+    {
+        _draft = Session.Engine.CaptureTemplate();
+        _initialJson = GameSerializer.ToJson(TemplateRules.Normalize(_draft));
+    }
+
+    private bool IsDirty => GameSerializer.ToJson(TemplateRules.Normalize(_draft)) != _initialJson;
+
+    private string ChangeSummary
+    {
+        get
+        {
+            int squares = _draft.Properties.Count(TemplateRules.PropertyDiffersFromDefault);
+            int cards = _draft.NasipCards.Concat(_draft.KamuFonuCards).Count(TemplateRules.CardDiffersFromDefault);
+            var def = TemplateRules.CreateDefault();
+            bool general = !string.Equals(_draft.Name?.Trim(), def.Name, StringComparison.Ordinal) ||
+                _draft.Settings.StartMoney != def.Settings.StartMoney ||
+                _draft.Settings.PassStartBonus != def.Settings.PassStartBonus ||
+                _draft.Settings.KodesFine != def.Settings.KodesFine;
+
+            return $"{squares} kare · {cards} kart özelleştirildi" + (general ? " · genel ayarlar özel" : "");
+        }
+    }
+
+    private IEnumerable<Property> FilteredProperties
+    {
+        get
+        {
+            string term = _search.Trim();
+            return _draft.Properties
+                .OrderBy(p => p.Id)
+                .Where(p => _typeFilter == "all" || p.Type.ToString() == _typeFilter)
+                .Where(p => !_onlyChanged || TemplateRules.PropertyDiffersFromDefault(p))
+                .Where(p => MatchesSquare(p, term));
+        }
+    }
+
+    private IEnumerable<Card> FilteredCards(IEnumerable<Card> cards)
+    {
+        string term = _search.Trim();
+        return cards
+            .OrderBy(c => c.Id)
+            .Where(c => !_onlyChanged || TemplateRules.CardDiffersFromDefault(c))
+            .Where(c => term.Length == 0 ||
+                c.Title.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                c.Description.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                c.Id.ToString() == term.TrimStart('#'));
+    }
+
+    private static bool MatchesSquare(Property p, string term)
+    {
+        if (term.Length == 0)
+            return true;
+        if (p.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
+            return true;
+        string number = (p.Id + 1).ToString();
+        return number == term.TrimEnd('.') || $"{p.Id + 1}. kare".Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string CardKey(Card card) => $"{card.Type}-{card.Id}";
+
+    private void ToggleProperty(int id) => _openPropertyId = _openPropertyId == id ? null : id;
+
+    private static void RenameProperty(Property property, string? name)
+    {
+        if (!string.IsNullOrWhiteSpace(name))
+            property.Name = name.Trim();
+    }
+
+    private void ResetProperty(int id)
+    {
+        int index = _draft.Properties.FindIndex(p => p.Id == id);
+        if (index >= 0)
+            _draft.Properties[index] = TemplateRules.ResetProperty(_draft.Properties[index]);
+    }
+
+    private void ResetCard(Card card)
+    {
+        var list = card.Type == CardType.Nasip ? _draft.NasipCards : _draft.KamuFonuCards;
+        int index = list.FindIndex(c => c.Id == card.Id);
+        if (index >= 0)
+            list[index] = TemplateRules.ResetCard(list[index]);
+    }
+
+    private async Task ResetAllAsync()
+    {
+        if (TemplateRules.IsCustomized(_draft) &&
+            !await Session.ConfirmAsync("Taslaktaki tüm kare, kart ve genel ayarlar varsayılana dönsün mü?"))
+            return;
+
+        _draft = TemplateRules.CreateDefault();
+        _openPropertyId = null;
+        _openCardKey = null;
+        _message = "Taslak varsayılana döndürüldü. Uygulamak için Kaydet ve Uygula'ya basın.";
+        _messageIsError = false;
+    }
+
+    private async Task ImportIntoDraftAsync(InputFileChangeEventArgs e)
+    {
+        _message = null;
+        const int maxSize = 16 * 1024 * 1024;
+        if (e.File.Size > maxSize)
+        {
+            SetError("Dosya 16 MB'tan büyük.");
+            return;
+        }
+
+        try
+        {
+            await using var stream = e.File.OpenReadStream(maxSize);
+            using var reader = new StreamReader(stream);
+            string json = await reader.ReadToEndAsync();
+
+            if (!TemplateRules.TryParseImport(json, out var imported, out string error))
+            {
+                SetError(error);
+                return;
+            }
+
+            if (IsDirty && !await Session.ConfirmAsync("Yüklenen şablon mevcut taslağın yerine geçsin mi?"))
+                return;
+
+            _draft = imported;
+            _openPropertyId = null;
+            _openCardKey = null;
+            _message = $"'{_draft.Name}' taslağa yüklendi ({ChangeSummary}). Uygulamak için Kaydet ve Uygula'ya basın.";
+            _messageIsError = false;
+        }
+        catch
+        {
+            SetError("Dosya okunamadı.");
+        }
+    }
+
+    private Task ExportDraftAsync() => Session.ExportTemplateAsync(_draft);
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        _message = null;
+        try
+        {
+            var result = await Session.ApplyTemplateAsync(_draft);
+            if (!result.Success)
+            {
+                SetError(result.Message);
+                return;
+            }
+
+            _draft = Session.Engine.CaptureTemplate();
+            _initialJson = GameSerializer.ToJson(TemplateRules.Normalize(_draft));
+            await OnApplied.InvokeAsync($"{result.Message} Yeni oturumlarda da kullanılacak.");
+            await OnClose.InvokeAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RequestCloseAsync()
+    {
+        if (IsDirty && !await Session.ConfirmAsync("Kaydedilmemiş şablon değişiklikleri var. Vazgeçilsin mi?"))
+            return;
+        await OnClose.InvokeAsync();
+    }
+
+    private void SetError(string message)
+    {
+        _message = message;
+        _messageIsError = true;
+    }
+
+    private static string TypeLabel(Property p) => p.Type switch
+    {
+        PropertyType.Arsa => ColorNames.Of(p.Color),
+        PropertyType.UgrakNoktasi => "Uğrak Noktası",
+        PropertyType.KamuHizmetti => "Kamu Hizmeti",
+        _ when p.Id == GameData.StartPosition => "Başlangıç",
+        _ when p.Id == GameData.KodesPosition => "Kodes / Ziyaret",
+        _ when p.Id == GameData.GoToKodesPosition => "Kodes'e Git",
+        _ when p.Id == GameData.FreeParkingPosition => "Otopark",
+        _ when GameData.KamuFonuPositions.Contains(p.Id) => "Kamu Fonu",
+        _ when GameData.NasipPositions.Contains(p.Id) => "Nasip",
+        _ when GameData.IsFeeSquare(p.Id) => "Vergi / Bağış",
+        _ => "Özel Kare"
+    };
+
+    private static string DetailButtonLabel(Property p) => p.Type switch
+    {
+        PropertyType.Arsa => "Fiyat & Kiralar",
+        PropertyType.UgrakNoktasi => "Fiyat & Kiralar",
+        PropertyType.KamuHizmetti => "Fiyat & Çarpan",
+        _ when GameData.IsFeeSquare(p.Id) => "Tutar & Kural",
+        _ => "Renk & Kural"
+    };
+
+    private static string Summary(Property p) => p.Type switch
+    {
+        PropertyType.Arsa =>
+            $"Fiyat {p.Price:N0} TL · Kira {p.BaseRent:N0} / {p.FullSetRent:N0} TL · 1–4 ev {p.Rent1House:N0}/{p.Rent2Houses:N0}/{p.Rent3Houses:N0}/{p.Rent4Houses:N0} · Konak {p.RentHotel:N0} TL · Ev maliyeti {p.HouseCost:N0} TL",
+        PropertyType.UgrakNoktasi =>
+            $"Fiyat {p.Price:N0} TL · 1–4 Uğrak kirası {p.RailroadRent1:N0} / {p.RailroadRent2:N0} / {p.RailroadRent3:N0} / {p.RailroadRent4:N0} TL",
+        PropertyType.KamuHizmetti =>
+            $"Fiyat {p.Price:N0} TL · Zar toplamı × {p.UtilityMultiplier1} (1 hizmet) / × {p.UtilityMultiplier2} (2 hizmet)",
+        _ when p.Id == GameData.StartPosition => "Geçiş bonusu Genel sekmesinde",
+        _ when GameData.IsFeeSquare(p.Id) => $"Kamu Fonu'na ödenen tutar: {p.BaseRent:N0} TL",
+        _ => TypeLabel(p)
+    };
+
+    private static string ShortAction(CardActionType action) => action switch
+    {
+        CardActionType.GoToStart => "Başlangıca git",
+        CardActionType.GoToProperty => "Kareye git",
+        CardActionType.GoToNearestUgrakNoktasi => "En yakın Uğrak",
+        CardActionType.GoToNearestKamuHizmeti => "En yakın Hizmet",
+        CardActionType.ReceiveMoney => "Para al",
+        CardActionType.PayMoney => "Para öde",
+        CardActionType.PayPerHouse => "Ev/Konak ödemesi",
+        CardActionType.PayEachPlayer => "Her oyuncuya öde",
+        CardActionType.ReceiveFromEach => "Her oyuncudan al",
+        CardActionType.GoToKodes => "Kodes'e git",
+        CardActionType.GoBack3Spaces => "3 kare geri",
+        CardActionType.KodesExitCard => "Kodes çıkış kartı",
+        _ => "Kart"
+    };
+}

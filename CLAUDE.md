@@ -43,14 +43,16 @@ Kurallar:
 
 - `Core` hiçbir UI teknolojisine bağımlı değildir: WPF, ASP.NET, Razor, tarayıcı API'si yok.
 - `Web` yalnızca sunumu yapar; iş kuralı `Core` içindedir.
-- `Data/GameData.cs` tahta, kart ve sabitler için **tek doğruluk kaynağıdır**.
+- `Data/GameData.cs` varsayılan tahta, kart, sabitler ve şablon sınırları için **tek doğruluk kaynağıdır**.
+- Kullanıcı özelleştirmeleri `GameData`'yı değiştirmez: `GameTemplate` + `GameSettings` modelleri ve `Core/Services/TemplateRules.cs` (doğrulama/normalleştirme + JSON/yedekten şablon çıkarma) üzerinden yürür. Yapısal kimlikler (`Id`, `Type`, `Color`, `ActionType`, `TargetPosition`) her zaman `GameData`'dan korunur.
+- Aktif oturumun tutarları `GameEngine.StartMoney / PassStartBonus / KodesFine / MirasMinTargetWealth` ve `GetCardSet(...)` üzerinden okunur; oturum sürerken şablon kilitlidir. Her `GameState` (dolayısıyla anılar ve oturum JSON'ları) kendi tahta kopyasını taşır; cihazın varsayılan şablonu IndexedDB `template-v1` anahtarında tutulur (`GameState.Version = "3.2"`, eski `state-v3` / v3.1 kayıtları geriye uyumludur).
 - Sihirli sayı yazılmaz; `GameData` sabitine referans verilir.
 - Sunucu, API, veritabanı eklenmez. Durum tarayıcıda (IndexedDB) tutulur; JSON dışa/içe aktarma desteklenir.
 - Yeni klasör veya proje açmadan önce mevcut yapı kullanılır. Mimari değişiklik ancak kullanıcı onayıyla yapılır.
 
 ## 4. Oyun Kuralları (Klasik Monopoly)
 
-- 2–6 oyuncu, başlangıç **1500 TL**, başlangıçtan geçiş **+200 TL**, tahta 40 kare.
+- Varsayılan şablonda: 2–6 oyuncu, başlangıç **1500 TL**, başlangıçtan geçiş **+200 TL**, tahta 40 kare. Kurulum ekranındaki **Tahtayı Özelleştir** ile kare adları, fiyat/kiralar, vergi-bağış tutarları, kart metinleri/tutarları ve temel tutarlar değiştirilebilir; kare dizilimi, renk grubu üyelikleri ve kart eylem türleri korunur. Miras hedef alt sınırı her zaman `başlangıç parası + 100 TL`'dir.
 - Başlangıç = 0, Kodes = 10, Kodese Gir = 30, Ücretsiz Otopark = 20.
 - **Kodes:** 50 TL öde veya çift zar at veya çıkış kartı kullan; 3 tur sonunda zorunlu 50 TL. Üst üste 3 çift zar → Kodes.
 - **İpotek:** bedelin %50'si; geri alımda +%10 işlem masrafı.
@@ -90,5 +92,5 @@ Kurallar:
 - Fotoğraf: opsiyonel, baş harf yedeği, IndexedDB.
 - Ses: yok. Animasyon: hafif.
 - AI bankacı: kural motoru + açıklamalı günlük; harici AI yok.
-- Şehir grupları: mevcut dağılım korunur.
+- Şehir/renk grupları: mevcut dağılım ve üyelikler korunur; adlar ve ekonomik değerler şablonla özelleştirilebilir.
 - Kayıt: IndexedDB + JSON dışa/içe aktarma.

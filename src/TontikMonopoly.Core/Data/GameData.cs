@@ -760,12 +760,35 @@ namespace TontikMonopoly.Core.Data
 
         public const int MirasDefaultTargetWealth = 3000;
         public const int MirasMinTargetWealth = StartMoney + 100;
-        public const int MirasMaxTargetWealth = 100000;
+        public const int MirasMaxTargetWealth = 500000;
         public static readonly int[] MirasTargetPresets = { 2500, 3000, 4000 };
 
         // Miras modunda servet ve Kamu Fonu satış değeri; yapı satış iadesi sonsuz
         // kur-sat kazancını önlemek için oyun içinde HouseSaleRefundPercent'te kalır.
         public const int MirasPropertyWealthPercent = 80;
         public const int MirasStructureWealthPercent = 125;
+
+        // Özelleştirilebilir şablon: varsayılan ad, dosya türü ve alan sınırları
+        public const string DefaultBoardName = "Tontikopoly";
+        public const string TemplateArchiveType = "TontikopolySablon";
+        public const int MaxBoardNameLength = 40;
+        public const int MaxSquareNameLength = 48;
+        public const int MaxCardTitleLength = 80;
+        public const int MaxCardTextLength = 400;
+
+        public const int MinStartMoney = 100;
+        public const int MaxStartMoney = 100000;
+        public const int MinPassStartBonus = 0;
+        public const int MaxPassStartBonus = 10000;
+        public const int MinKodesFine = 0;
+        public const int MaxKodesFine = 10000;
+        public const int MaxDeedAmount = 1000000;
+        public const int MaxRentAmount = 1000000;
+        public const int MaxCardAmount = 1000000;
+        public const int MinUtilityMultiplier = 1;
+        public const int MaxUtilityMultiplier = 100;
+
+        /// <summary>Bağış/vergi ödeten özel kareler (tutarı BaseRent alanında tutulur).</summary>
+        public static bool IsFeeSquare(int id) => id == TellidedePosition || id == LuxuryTaxPosition;
     }
 }
