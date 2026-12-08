@@ -9,7 +9,7 @@
     <div class="brand">Tontikopoly <span>@(State.BoardName == GameData.DefaultBoardName ? "Dijital Bankacı" : State.BoardName)</span></div>
     <div class="header-actions">
         <button class="btn ghost theme-toggle" type="button"
-                title="@ThemeToggleLabel" aria-label="@ThemeToggleLabel" aria-pressed="@_isDark"
+                title="@ThemeToggleLabel" aria-label="@ThemeToggleLabel" aria-pressed="@(_isDark ? "true" : "false")"
                 @onclick="ToggleThemeAsync">
             @if (_isDark)
             {
